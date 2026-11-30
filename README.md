@@ -1,4 +1,4 @@
-# Plagnostic Scheme
+# Plague Scheme
 
 A Scheme-to-C compiler targeting R7RS-small, designed for both standalone programs and embedding in C/C++ applications.
 
@@ -89,6 +89,8 @@ The REPL supports macro expansion testing and expression parsing.
 
 ## Supported R7RS Features
 
+The compiler also provides a small R7RS-large hash-table extension for string-keyed maps and other comparator-defined keys. See the [hash-table example](docs/EMBEDDING.md#hash-tables).
+
 ### Core Forms
 - `lambda`, `if`, `define`, `set!`, `quote`, `quasiquote`
 
@@ -139,7 +141,7 @@ The REPL supports macro expansion testing and expression parsing.
 ## Project Structure
 
 ```
-plagnostic-scheme/
+plague-scheme/
 ├── src/
 │   ├── compiler/       # Compiler implementation
 │   │   ├── lexer.c     # Tokenizer
@@ -162,7 +164,7 @@ plagnostic-scheme/
 
 ## Embedding in C/C++
 
-Plagnostic Scheme is designed for easy embedding. See [docs/EMBEDDING.md](docs/EMBEDDING.md) for the complete API reference.
+Plague Scheme is designed for easy embedding. See [docs/EMBEDDING.md](docs/EMBEDDING.md) for the complete API reference.
 
 ### Quick Example
 

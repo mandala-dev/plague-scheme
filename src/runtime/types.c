@@ -1,4 +1,5 @@
 #include "types.h"
+#include <stdarg.h>
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
@@ -8,6 +9,7 @@
 #ifdef PSCM_USE_BOEHM_GC
 #include <gc.h>
 #define scm_alloc(size) GC_MALLOC(size)
+#define scm_free(ptr) GC_FREE(ptr)
 #define scm_strdup(s) GC_STRDUP(s)
 #else
 // Fallback allocator (no GC - memory is never freed)
@@ -21,6 +23,7 @@ static void *scm_alloc(size_t size) {
     return ptr;
 }
 #define scm_strdup(s) strdup(s)
+#define scm_free(ptr) free(ptr)
 #endif
 
 // Symbol table for interning
@@ -33,6 +36,201 @@ static uint32_t hash_string(const char *s, size_t len) {
         hash = ((hash << 5) + hash) + (uint32_t)s[i];
     }
     return hash;
+}
+
+typedef struct {
+    scm_header_t header;
+    scm_val type_test;
+    scm_val equal;
+    scm_val ordering;
+    scm_val hash;
+} scm_comparator_t;
+
+typedef struct hash_entry {
+    scm_val key;
+    scm_val value;
+    size_t hash;
+    struct hash_entry *next;
+} hash_entry_t;
+
+typedef struct {
+    scm_header_t header;
+    scm_comparator_t *comparator;
+    size_t count;
+    size_t capacity;
+    hash_entry_t **buckets;
+} scm_hash_table_t;
+
+static void hash_table_error(const char *procedure, const char *message) {
+    fprintf(stderr, "%s: %s\n", procedure, message);
+    exit(1);
+}
+
+scm_val scm_make_comparator(scm_val type_test, scm_val equal, scm_val ordering, scm_val hash) {
+    if ((!scm_is_closure(type_test) && type_test != SCM_TRUE) ||
+        !scm_is_closure(equal) ||
+        (!scm_is_closure(ordering) && ordering != SCM_FALSE) ||
+        (!scm_is_closure(hash) && hash != SCM_FALSE)) {
+        hash_table_error("make-comparator", "invalid comparator procedures");
+    }
+
+    scm_comparator_t *comparator = scm_alloc(sizeof(*comparator));
+    comparator->header = (scm_header_t){.type = SCM_TYPE_COMPARATOR, .size = sizeof(*comparator)};
+    comparator->type_test = type_test;
+    comparator->equal = equal;
+    comparator->ordering = ordering;
+    comparator->hash = hash;
+    return scm_from_ptr(comparator);
+}
+
+scm_val scm_string_hash(scm_val value) {
+    if (!scm_is_string(value)) hash_table_error("string-hash", "expected a string");
+    scm_string_t *string = scm_to_ptr(value);
+    return scm_from_fixnum(hash_string(string->data, string->length));
+}
+
+scm_val scm_hash_tablep(scm_val value) {
+    return scm_is_ptr(value) && scm_ptr_type(value) == SCM_TYPE_HASH_TABLE
+        ? SCM_TRUE : SCM_FALSE;
+}
+
+scm_val scm_make_hash_table(scm_val value) {
+    if (!scm_is_ptr(value) || scm_ptr_type(value) != SCM_TYPE_COMPARATOR) {
+        hash_table_error("make-hash-table", "expected a comparator");
+    }
+    scm_comparator_t *comparator = scm_to_ptr(value);
+    if (comparator->hash == SCM_FALSE) {
+        hash_table_error("make-hash-table", "expected a hashable comparator");
+    }
+
+    scm_hash_table_t *table = scm_alloc(sizeof(*table));
+    table->header = (scm_header_t){.type = SCM_TYPE_HASH_TABLE, .size = sizeof(*table)};
+    table->comparator = comparator;
+    table->count = 0;
+    table->capacity = 8;
+    table->buckets = scm_alloc(table->capacity * sizeof(*table->buckets));
+    return scm_from_ptr(table);
+}
+
+static scm_hash_table_t *get_hash_table(scm_val value, const char *procedure) {
+    if (scm_hash_tablep(value) == SCM_FALSE) {
+        hash_table_error(procedure, "expected a hash table");
+    }
+    return scm_to_ptr(value);
+}
+
+static size_t hash_table_key_hash(scm_hash_table_t *table, scm_val key, const char *procedure) {
+    scm_comparator_t *comparator = table->comparator;
+    if (comparator->type_test != SCM_TRUE &&
+        scm_is_false(scm_call(comparator->type_test, 1, key))) {
+        hash_table_error(procedure, "key rejected by comparator");
+    }
+    scm_val hash = scm_call(comparator->hash, 1, key);
+    if (!scm_is_fixnum(hash) || scm_to_fixnum(hash) < 0) {
+        hash_table_error(procedure, "comparator hash must be a nonnegative exact integer");
+    }
+    return (size_t)scm_to_fixnum(hash);
+}
+
+static hash_entry_t **hash_table_find(scm_hash_table_t *table, scm_val key, size_t hash) {
+    hash_entry_t **slot = &table->buckets[hash % table->capacity];
+    while (*slot) {
+        hash_entry_t *entry = *slot;
+        if (entry->hash == hash &&
+            scm_is_truthy(scm_call(table->comparator->equal, 2, key, entry->key))) {
+            break;
+        }
+        slot = &entry->next;
+    }
+    return slot;
+}
+
+static void hash_table_grow(scm_hash_table_t *table) {
+    if (table->capacity > SIZE_MAX / sizeof(*table->buckets) / 2) {
+        hash_table_error("hash-table-set!", "table capacity exceeded");
+    }
+    size_t capacity = table->capacity * 2;
+    hash_entry_t **buckets = scm_alloc(capacity * sizeof(*buckets));
+    for (size_t i = 0; i < table->capacity; i++) {
+        hash_entry_t *entry = table->buckets[i];
+        while (entry) {
+            hash_entry_t *next = entry->next;
+            size_t index = entry->hash % capacity;
+            entry->next = buckets[index];
+            buckets[index] = entry;
+            entry = next;
+        }
+    }
+    scm_free(table->buckets);
+    table->buckets = buckets;
+    table->capacity = capacity;
+}
+
+scm_val scm_hash_table_ref_default(scm_val value, scm_val key, scm_val fallback) {
+    const char *procedure = "hash-table-ref/default";
+    scm_hash_table_t *table = get_hash_table(value, procedure);
+    size_t hash = hash_table_key_hash(table, key, procedure);
+    hash_entry_t *entry = *hash_table_find(table, key, hash);
+    return entry ? entry->value : fallback;
+}
+
+scm_val scm_hash_table_contains(scm_val value, scm_val key) {
+    const char *procedure = "hash-table-contains?";
+    scm_hash_table_t *table = get_hash_table(value, procedure);
+    size_t hash = hash_table_key_hash(table, key, procedure);
+    return *hash_table_find(table, key, hash) ? SCM_TRUE : SCM_FALSE;
+}
+
+scm_val scm_hash_table_set(int argc, ...) {
+    const char *procedure = "hash-table-set!";
+    if (argc < 1 || argc % 2 == 0) {
+        hash_table_error(procedure, "expected a hash table followed by key/value pairs");
+    }
+    va_list args;
+    va_start(args, argc);
+    scm_hash_table_t *table = get_hash_table(va_arg(args, scm_val), procedure);
+    for (int i = 1; i < argc; i += 2) {
+        scm_val key = va_arg(args, scm_val);
+        scm_val value = va_arg(args, scm_val);
+        size_t hash = hash_table_key_hash(table, key, procedure);
+        hash_entry_t *entry = *hash_table_find(table, key, hash);
+        if (!entry) {
+            if (table->count == table->capacity) hash_table_grow(table);
+            size_t index = hash % table->capacity;
+            entry = scm_alloc(sizeof(*entry));
+            entry->hash = hash;
+            entry->next = table->buckets[index];
+            table->buckets[index] = entry;
+            table->count++;
+        }
+        entry->key = key;
+        entry->value = value;
+    }
+    va_end(args);
+    return SCM_VOID;
+}
+
+scm_val scm_hash_table_delete(int argc, ...) {
+    const char *procedure = "hash-table-delete!";
+    if (argc < 1) hash_table_error(procedure, "expected a hash table");
+    va_list args;
+    va_start(args, argc);
+    scm_hash_table_t *table = get_hash_table(va_arg(args, scm_val), procedure);
+    int removed = 0;
+    for (int i = 1; i < argc; i++) {
+        scm_val key = va_arg(args, scm_val);
+        size_t hash = hash_table_key_hash(table, key, procedure);
+        hash_entry_t **slot = hash_table_find(table, key, hash);
+        if (*slot) {
+            hash_entry_t *entry = *slot;
+            *slot = entry->next;
+            scm_free(entry);
+            table->count--;
+            removed++;
+        }
+    }
+    va_end(args);
+    return scm_from_fixnum(removed);
 }
 
 void scm_init(void) {

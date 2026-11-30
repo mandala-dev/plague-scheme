@@ -728,23 +728,34 @@ scm_val scm_lcm(scm_val a, scm_val b) {
 }
 
 scm_val scm_gcd_n(int argc, ...) {
-    if (argc == 0) return scm_from_fixnum(0);
     va_list args;
     va_start(args, argc);
-    scm_val result = va_arg(args, scm_val);
-    for (int i = 1; i < argc; i++) {
-        result = scm_gcd(result, va_arg(args, scm_val));
+    int64_t result = 0;
+    for (int i = 0; i < argc; i++) {
+        scm_val value = va_arg(args, scm_val);
+        if (!scm_is_fixnum(value)) type_error("gcd", "integer", value);
+        result = gcd_helper(result, scm_to_fixnum(value));
     }
     va_end(args);
-    return result;
+    return scm_from_fixnum(result);
 }
 
 scm_val scm_lcm_n(int argc, ...) {
-    if (argc == 0) return scm_from_fixnum(1);
     va_list args;
     va_start(args, argc);
-    scm_val result = va_arg(args, scm_val);
-    for (int i = 1; i < argc; i++) {
+    int has_zero = 0;
+    for (int i = 0; i < argc; i++) {
+        scm_val value = va_arg(args, scm_val);
+        if (!scm_is_fixnum(value)) type_error("lcm", "integer", value);
+        if (scm_to_fixnum(value) == 0) has_zero = 1;
+    }
+    va_end(args);
+    // A zero anywhere makes the final LCM representable, even if a prefix overflows.
+    if (has_zero) return scm_from_fixnum(0);
+
+    va_start(args, argc);
+    scm_val result = scm_from_fixnum(1);
+    for (int i = 0; i < argc; i++) {
         result = scm_lcm(result, va_arg(args, scm_val));
     }
     va_end(args);

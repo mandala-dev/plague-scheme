@@ -2,11 +2,9 @@
 setlocal
 pushd "%~dp0" || exit /b 1
 
-git init --initial-branch=main || goto :failed
-git remote add origin https://github.com/mandala-dev/plague-scheme.git || goto :failed
 git add -A -- . || goto :failed
-git commit -m "Initial commit of the Scheme compiler, runtime, and tests" || goto :failed
-git push -u origin main || goto :failed
+git commit -m "Rename Plague Scheme and add SRFI 125 hash tables" -m "Support plain built-in imports, share compiler allocation helpers, and fix GCD and LCM edge cases. Update the embedding guide and add regression coverage." || goto :failed
+git push origin main || goto :failed
 
 popd
 exit /b 0

@@ -1,28 +1,12 @@
 #include "parser.h"
+#include "memory.h"
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
 
-// Memory allocation helpers
-static void *alloc(size_t size) {
-    void *ptr = calloc(1, size);  // Zero-initialize for safety
-    if (!ptr) {
-        fprintf(stderr, "Out of memory\n");
-        exit(1);
-    }
-    return ptr;
-}
-
-static char *str_dup(const char *s, size_t len) {
-    char *dup = alloc(len + 1);
-    memcpy(dup, s, len);
-    dup[len] = '\0';
-    return dup;
-}
-
 // AST constructors
 ast_node_t *ast_nil(void) {
-    ast_node_t *node = alloc(sizeof(ast_node_t));
+    ast_node_t *node = compiler_zalloc(sizeof(ast_node_t));
     node->type = AST_NIL;
     node->line = 0;
     node->column = 0;
@@ -30,28 +14,28 @@ ast_node_t *ast_nil(void) {
 }
 
 ast_node_t *ast_boolean(int value) {
-    ast_node_t *node = alloc(sizeof(ast_node_t));
+    ast_node_t *node = compiler_zalloc(sizeof(ast_node_t));
     node->type = AST_BOOLEAN;
     node->value.boolean = value;
     return node;
 }
 
 ast_node_t *ast_fixnum(int64_t value) {
-    ast_node_t *node = alloc(sizeof(ast_node_t));
+    ast_node_t *node = compiler_zalloc(sizeof(ast_node_t));
     node->type = AST_FIXNUM;
     node->value.fixnum = value;
     return node;
 }
 
 ast_node_t *ast_flonum(double value) {
-    ast_node_t *node = alloc(sizeof(ast_node_t));
+    ast_node_t *node = compiler_zalloc(sizeof(ast_node_t));
     node->type = AST_FLONUM;
     node->value.flonum = value;
     return node;
 }
 
 ast_node_t *ast_rational(int64_t numerator, int64_t denominator) {
-    ast_node_t *node = alloc(sizeof(ast_node_t));
+    ast_node_t *node = compiler_zalloc(sizeof(ast_node_t));
     node->type = AST_RATIONAL;
     node->value.rational.numerator = numerator;
     node->value.rational.denominator = denominator;
@@ -59,30 +43,30 @@ ast_node_t *ast_rational(int64_t numerator, int64_t denominator) {
 }
 
 ast_node_t *ast_char(uint32_t value) {
-    ast_node_t *node = alloc(sizeof(ast_node_t));
+    ast_node_t *node = compiler_zalloc(sizeof(ast_node_t));
     node->type = AST_CHAR;
     node->value.character = value;
     return node;
 }
 
 ast_node_t *ast_string(const char *data, size_t length) {
-    ast_node_t *node = alloc(sizeof(ast_node_t));
+    ast_node_t *node = compiler_zalloc(sizeof(ast_node_t));
     node->type = AST_STRING;
-    node->value.string.data = str_dup(data, length);
+    node->value.string.data = compiler_copy_string(data, length);
     node->value.string.length = length;
     return node;
 }
 
 ast_node_t *ast_symbol(const char *name, size_t length) {
-    ast_node_t *node = alloc(sizeof(ast_node_t));
+    ast_node_t *node = compiler_zalloc(sizeof(ast_node_t));
     node->type = AST_SYMBOL;
-    node->value.symbol.name = str_dup(name, length);
+    node->value.symbol.name = compiler_copy_string(name, length);
     node->value.symbol.length = length;
     return node;
 }
 
 ast_node_t *ast_pair(ast_node_t *car, ast_node_t *cdr) {
-    ast_node_t *node = alloc(sizeof(ast_node_t));
+    ast_node_t *node = compiler_zalloc(sizeof(ast_node_t));
     node->type = AST_PAIR;
     node->value.pair.car = car;
     node->value.pair.cdr = cdr;
@@ -90,7 +74,7 @@ ast_node_t *ast_pair(ast_node_t *car, ast_node_t *cdr) {
 }
 
 ast_node_t *ast_vector(ast_node_t **elements, size_t length) {
-    ast_node_t *node = alloc(sizeof(ast_node_t));
+    ast_node_t *node = compiler_zalloc(sizeof(ast_node_t));
     node->type = AST_VECTOR;
     node->value.vector.elements = elements;
     node->value.vector.length = length;
@@ -426,7 +410,7 @@ static ast_node_t *parse_vector(parser_t *parser) {
     // Count elements
     size_t capacity = 8;
     size_t count = 0;
-    ast_node_t **elements = alloc(capacity * sizeof(ast_node_t *));
+    ast_node_t **elements = compiler_zalloc(capacity * sizeof(ast_node_t *));
 
     while (!check(parser, TOK_RPAREN) && !check(parser, TOK_EOF)) {
         if (count >= capacity) {

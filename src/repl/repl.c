@@ -9,7 +9,7 @@
 #include <string.h>
 
 /*
- * Simple REPL for Plagnostic Scheme
+ * Simple REPL for Plague Scheme
  *
  * This REPL compiles each expression to C, then executes it.
  * It maintains state between expressions by keeping track of
@@ -82,7 +82,7 @@ static int is_complete(const char *input) {
 
 // Print welcome message
 static void print_welcome(void) {
-    printf("Plagnostic Scheme REPL\n");
+    printf("Plague Scheme REPL\n");
     printf("Type expressions to evaluate. Use Ctrl+D to exit.\n");
     printf("Note: Each expression is compiled and evaluated.\n\n");
 }

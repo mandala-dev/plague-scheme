@@ -48,6 +48,8 @@ typedef uint64_t scm_val;
 #define SCM_TYPE_VALUES  11  // Multiple values
 #define SCM_TYPE_RATIONAL 12 // Exact rational (numerator/denominator)
 #define SCM_TYPE_COMPLEX  13 // Complex number (real/imaginary)
+#define SCM_TYPE_COMPARATOR 15
+#define SCM_TYPE_HASH_TABLE 16
 
 // Immediate values (odd numbers that aren't valid pointers)
 #define SCM_NIL          ((scm_val)0x1ULL)
@@ -337,6 +339,15 @@ static inline int scm_is_inexact(scm_val v) {
 // Runtime initialization
 void scm_init(void);
 void scm_shutdown(void);
+
+scm_val scm_make_comparator(scm_val type_test, scm_val equal, scm_val ordering, scm_val hash);
+scm_val scm_string_hash(scm_val value);
+scm_val scm_make_hash_table(scm_val comparator);
+scm_val scm_hash_tablep(scm_val value);
+scm_val scm_hash_table_ref_default(scm_val table, scm_val key, scm_val fallback);
+scm_val scm_hash_table_contains(scm_val table, scm_val key);
+scm_val scm_hash_table_set(int argc, ...);
+scm_val scm_hash_table_delete(int argc, ...);
 
 // Allocation (will use Boehm GC later)
 scm_val scm_cons(scm_val car, scm_val cdr);

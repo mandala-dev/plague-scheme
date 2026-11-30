@@ -1,24 +1,8 @@
 #include "library.h"
+#include "memory.h"
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
-
-// Memory allocation helper
-static void *xmalloc(size_t size) {
-    void *ptr = calloc(1, size);
-    if (!ptr) {
-        fprintf(stderr, "Out of memory\n");
-        exit(1);
-    }
-    return ptr;
-}
-
-static char *xstrdup(const char *s) {
-    size_t len = strlen(s);
-    char *dup = xmalloc(len + 1);
-    memcpy(dup, s, len + 1);
-    return dup;
-}
 
 // List of R7RS (scheme base) exports
 static const char *scheme_base_exports[] = {
@@ -134,9 +118,9 @@ static const char *scheme_char_exports[] = {
 
 // Library registry functions
 library_registry_t *library_registry_create(void) {
-    library_registry_t *reg = xmalloc(sizeof(library_registry_t));
+    library_registry_t *reg = compiler_zalloc(sizeof(library_registry_t));
     reg->capacity = 16;
-    reg->libraries = xmalloc(reg->capacity * sizeof(library_t *));
+    reg->libraries = compiler_zalloc(reg->capacity * sizeof(library_t *));
     reg->count = 0;
     reg->search_paths = NULL;
     reg->num_paths = 0;
@@ -159,7 +143,7 @@ void library_registry_free(library_registry_t *reg) {
 void library_registry_add_path(library_registry_t *reg, const char *path) {
     reg->num_paths++;
     reg->search_paths = realloc(reg->search_paths, reg->num_paths * sizeof(char *));
-    reg->search_paths[reg->num_paths - 1] = xstrdup(path);
+    reg->search_paths[reg->num_paths - 1] = compiler_strdup(path);
 }
 
 // Check if a form is (define-library ...)
@@ -173,34 +157,34 @@ int is_define_library(ast_node_t *form) {
 // Parse library name: (name part1 part2 ...)
 static int parse_library_name(ast_node_t *name_list, char ***out_name, size_t *out_len, char **error) {
     if (!ast_is_pair(name_list)) {
-        *error = xstrdup("library name must be a list");
+        *error = compiler_strdup("library name must be a list");
         return -1;
     }
 
     // Count parts
     size_t count = ast_list_length(name_list);
     if (count == 0) {
-        *error = xstrdup("library name cannot be empty");
+        *error = compiler_strdup("library name cannot be empty");
         return -1;
     }
 
-    char **name = xmalloc(count * sizeof(char *));
+    char **name = compiler_zalloc(count * sizeof(char *));
     size_t idx = 0;
 
     ast_node_t *curr = name_list;
     while (ast_is_pair(curr)) {
         ast_node_t *part = ast_car(curr);
         if (ast_is_symbol(part)) {
-            name[idx++] = xstrdup(symbol_name(part));
+            name[idx++] = compiler_strdup(symbol_name(part));
         } else if (part->type == AST_FIXNUM) {
             // Version numbers are allowed in library names
             char buf[32];
             snprintf(buf, sizeof(buf), "%lld", (long long)part->value.fixnum);
-            name[idx++] = xstrdup(buf);
+            name[idx++] = compiler_strdup(buf);
         } else {
             for (size_t i = 0; i < idx; i++) free(name[i]);
             free(name);
-            *error = xstrdup("library name parts must be symbols or integers");
+            *error = compiler_strdup("library name parts must be symbols or integers");
             return -1;
         }
         curr = ast_cdr(curr);
@@ -217,38 +201,38 @@ static int parse_exports(ast_node_t *clause, export_spec_t **exports, char **err
 
     while (ast_is_pair(curr)) {
         ast_node_t *spec = ast_car(curr);
-        export_spec_t *exp = xmalloc(sizeof(export_spec_t));
+        export_spec_t *exp = compiler_zalloc(sizeof(export_spec_t));
 
         if (ast_is_symbol(spec)) {
             // Simple export: id
-            exp->internal_name = xstrdup(symbol_name(spec));
-            exp->external_name = xstrdup(symbol_name(spec));
+            exp->internal_name = compiler_strdup(symbol_name(spec));
+            exp->external_name = compiler_strdup(symbol_name(spec));
         } else if (ast_is_pair(spec)) {
             // Rename export: (rename internal external)
             ast_node_t *head = ast_car(spec);
             if (!ast_is_symbol(head) || strcmp(symbol_name(head), "rename") != 0) {
                 free(exp);
-                *error = xstrdup("invalid export spec");
+                *error = compiler_strdup("invalid export spec");
                 return -1;
             }
             ast_node_t *rest = ast_cdr(spec);
             if (!ast_is_pair(rest) || !ast_is_symbol(ast_car(rest))) {
                 free(exp);
-                *error = xstrdup("rename export requires internal name");
+                *error = compiler_strdup("rename export requires internal name");
                 return -1;
             }
-            exp->internal_name = xstrdup(symbol_name(ast_car(rest)));
+            exp->internal_name = compiler_strdup(symbol_name(ast_car(rest)));
             rest = ast_cdr(rest);
             if (!ast_is_pair(rest) || !ast_is_symbol(ast_car(rest))) {
                 free(exp->internal_name);
                 free(exp);
-                *error = xstrdup("rename export requires external name");
+                *error = compiler_strdup("rename export requires external name");
                 return -1;
             }
-            exp->external_name = xstrdup(symbol_name(ast_car(rest)));
+            exp->external_name = compiler_strdup(symbol_name(ast_car(rest)));
         } else {
             free(exp);
-            *error = xstrdup("invalid export spec");
+            *error = compiler_strdup("invalid export spec");
             return -1;
         }
 
@@ -266,7 +250,7 @@ static int parse_imports(ast_node_t *clause, import_spec_t **imports, char **err
 
     while (ast_is_pair(curr)) {
         ast_node_t *set = ast_car(curr);
-        import_spec_t *imp = xmalloc(sizeof(import_spec_t));
+        import_spec_t *imp = compiler_zalloc(sizeof(import_spec_t));
 
         if (parse_library_name(set, &imp->lib_name, &imp->lib_name_len, error) < 0) {
             free(imp);
@@ -284,18 +268,18 @@ static int parse_imports(ast_node_t *clause, import_spec_t **imports, char **err
 // Parse a define-library form
 library_t *library_parse(ast_node_t *form, const char *source_file, char **error) {
     if (!is_define_library(form)) {
-        *error = xstrdup("not a define-library form");
+        *error = compiler_strdup("not a define-library form");
         return NULL;
     }
 
     ast_node_t *rest = ast_cdr(form);  // Skip 'define-library'
     if (!ast_is_pair(rest)) {
-        *error = xstrdup("define-library requires a library name");
+        *error = compiler_strdup("define-library requires a library name");
         return NULL;
     }
 
-    library_t *lib = xmalloc(sizeof(library_t));
-    lib->source_file = source_file ? xstrdup(source_file) : NULL;
+    library_t *lib = compiler_zalloc(sizeof(library_t));
+    lib->source_file = source_file ? compiler_strdup(source_file) : NULL;
     lib->exports = NULL;
     lib->imports = NULL;
     lib->body = NULL;
@@ -310,21 +294,21 @@ library_t *library_parse(ast_node_t *form, const char *source_file, char **error
 
     // Parse library declarations
     size_t body_capacity = 16;
-    lib->body = xmalloc(body_capacity * sizeof(ast_node_t *));
+    lib->body = compiler_zalloc(body_capacity * sizeof(ast_node_t *));
 
     rest = ast_cdr(rest);
     while (ast_is_pair(rest)) {
         ast_node_t *decl = ast_car(rest);
 
         if (!ast_is_pair(decl)) {
-            *error = xstrdup("library declaration must be a list");
+            *error = compiler_strdup("library declaration must be a list");
             library_free(lib);
             return NULL;
         }
 
         ast_node_t *head = ast_car(decl);
         if (!ast_is_symbol(head)) {
-            *error = xstrdup("library declaration must start with a symbol");
+            *error = compiler_strdup("library declaration must start with a symbol");
             library_free(lib);
             return NULL;
         }
@@ -354,22 +338,22 @@ library_t *library_parse(ast_node_t *form, const char *source_file, char **error
             }
         } else if (strcmp(keyword, "include") == 0) {
             // TODO: implement include
-            *error = xstrdup("include not yet implemented");
+            *error = compiler_strdup("include not yet implemented");
             library_free(lib);
             return NULL;
         } else if (strcmp(keyword, "include-ci") == 0) {
-            *error = xstrdup("include-ci not yet implemented");
+            *error = compiler_strdup("include-ci not yet implemented");
             library_free(lib);
             return NULL;
         } else if (strcmp(keyword, "cond-expand") == 0) {
             // TODO: implement cond-expand
-            *error = xstrdup("cond-expand not yet implemented");
+            *error = compiler_strdup("cond-expand not yet implemented");
             library_free(lib);
             return NULL;
         } else {
             char buf[256];
             snprintf(buf, sizeof(buf), "unknown library declaration: %s", keyword);
-            *error = xstrdup(buf);
+            *error = compiler_strdup(buf);
             library_free(lib);
             return NULL;
         }
@@ -423,7 +407,7 @@ static char *library_name_to_path(char **name, size_t len) {
     }
     total += 4;  // .sld extension
 
-    char *path = xmalloc(total + 1);
+    char *path = compiler_zalloc(total + 1);
     path[0] = '\0';
 
     for (size_t i = 0; i < len; i++) {
@@ -445,10 +429,10 @@ library_t *library_registry_load(library_registry_t *reg, char **name, size_t na
     // Check if it's a built-in library
     if (is_builtin_library(name, name_len)) {
         // Create a placeholder library for built-ins
-        library_t *lib = xmalloc(sizeof(library_t));
-        lib->name = xmalloc(name_len * sizeof(char *));
+        library_t *lib = compiler_zalloc(sizeof(library_t));
+        lib->name = compiler_zalloc(name_len * sizeof(char *));
         for (size_t i = 0; i < name_len; i++) {
-            lib->name[i] = xstrdup(name[i]);
+            lib->name[i] = compiler_strdup(name[i]);
         }
         lib->name_len = name_len;
         lib->exports = NULL;
@@ -462,9 +446,9 @@ library_t *library_registry_load(library_registry_t *reg, char **name, size_t na
         size_t export_count;
         const char **exports = get_builtin_exports(name, name_len, &export_count);
         for (size_t i = 0; i < export_count; i++) {
-            export_spec_t *exp = xmalloc(sizeof(export_spec_t));
-            exp->internal_name = xstrdup(exports[i]);
-            exp->external_name = xstrdup(exports[i]);
+            export_spec_t *exp = compiler_zalloc(sizeof(export_spec_t));
+            exp->internal_name = compiler_strdup(exports[i]);
+            exp->external_name = compiler_strdup(exports[i]);
             exp->next = lib->exports;
             lib->exports = exp;
         }
@@ -481,7 +465,7 @@ library_t *library_registry_load(library_registry_t *reg, char **name, size_t na
     // Search in search paths
     for (size_t i = 0; i < reg->num_paths; i++) {
         size_t len = strlen(reg->search_paths[i]) + 1 + strlen(rel_path) + 1;
-        full_path = xmalloc(len);
+        full_path = compiler_zalloc(len);
         snprintf(full_path, len, "%s/%s", reg->search_paths[i], rel_path);
 
         f = fopen(full_path, "r");
@@ -498,7 +482,7 @@ library_t *library_registry_load(library_registry_t *reg, char **name, size_t na
         char buf[512];
         snprintf(buf, sizeof(buf), "library not found: %s", name_str);
         free(name_str);
-        *error = xstrdup(buf);
+        *error = compiler_strdup(buf);
         return NULL;
     }
 
@@ -507,7 +491,7 @@ library_t *library_registry_load(library_registry_t *reg, char **name, size_t na
     long size = ftell(f);
     fseek(f, 0, SEEK_SET);
 
-    char *source = xmalloc(size + 1);
+    char *source = compiler_zalloc(size + 1);
     size_t read = fread(source, 1, size, f);
     source[read] = '\0';
     fclose(f);
@@ -518,14 +502,14 @@ library_t *library_registry_load(library_registry_t *reg, char **name, size_t na
 
     ast_node_t *form = parser_parse(&parser);
     if (parser.had_error) {
-        *error = xstrdup(parser.error_message);
+        *error = compiler_strdup(parser.error_message);
         free(source);
         free(full_path);
         return NULL;
     }
 
     if (!is_define_library(form)) {
-        *error = xstrdup("library file does not contain define-library");
+        *error = compiler_strdup("library file does not contain define-library");
         ast_free(form);
         free(source);
         free(full_path);
@@ -623,7 +607,7 @@ char *library_name_to_string(char **name, size_t len) {
         if (i < len - 1) total += 1;  // space
     }
 
-    char *str = xmalloc(total + 1);
+    char *str = compiler_zalloc(total + 1);
     str[0] = '(';
     str[1] = '\0';
 
@@ -636,6 +620,15 @@ char *library_name_to_string(char **name, size_t len) {
     return str;
 }
 
+static const char *scheme_hash_table_exports[] = {
+    "make-hash-table", "hash-table?", "hash-table-ref/default",
+    "hash-table-contains?", "hash-table-set!", "hash-table-delete!", NULL
+};
+
+static const char *scheme_comparator_exports[] = {
+    "make-comparator", "string-hash", NULL
+};
+
 int is_builtin_library(char **name, size_t len) {
     if (len < 1) return 0;
     if (strcmp(name[0], "scheme") != 0) return 0;
@@ -643,6 +636,8 @@ int is_builtin_library(char **name, size_t len) {
 
     const char *second = name[1];
     return strcmp(second, "base") == 0 ||
+           strcmp(second, "hash-table") == 0 ||
+           strcmp(second, "comparator") == 0 ||
            strcmp(second, "write") == 0 ||
            strcmp(second, "read") == 0 ||
            strcmp(second, "cxr") == 0 ||
@@ -671,6 +666,10 @@ const char **get_builtin_exports(char **name, size_t len, size_t *count) {
 
     if (strcmp(second, "base") == 0) {
         exports = scheme_base_exports;
+    } else if (strcmp(second, "hash-table") == 0) {
+        exports = scheme_hash_table_exports;
+    } else if (strcmp(second, "comparator") == 0) {
+        exports = scheme_comparator_exports;
     } else if (strcmp(second, "write") == 0) {
         exports = scheme_write_exports;
     } else if (strcmp(second, "read") == 0) {

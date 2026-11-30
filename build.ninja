@@ -1,4 +1,4 @@
-# Plagnostic Scheme Compiler - Build Configuration
+# Plague Scheme Compiler - Build Configuration
 # Requires: clang, ninja
 # Optional: Boehm GC (libgc) for garbage collection
 
@@ -29,6 +29,7 @@ rule link_gc
   description = LINK (GC) $out
 
 # Compiler sources
+build src/compiler/memory.o: cc src/compiler/memory.c
 build src/compiler/lexer.o: cc src/compiler/lexer.c
 build src/compiler/parser.o: cc src/compiler/parser.c
 build src/compiler/codegen.o: cc src/compiler/codegen.c
@@ -48,6 +49,7 @@ build src/runtime/prims_gc.o: cc_gc src/runtime/prims.c
 build pscm: link $
   src/compiler/lexer.o $
   src/compiler/parser.o $
+  src/compiler/memory.o $
   src/compiler/codegen.o $
   src/compiler/macros.o $
   src/compiler/library.o $
@@ -63,6 +65,7 @@ build pscm-repl: link $
   src/repl/repl.o $
   src/compiler/lexer.o $
   src/compiler/parser.o $
+  src/compiler/memory.o $
   src/compiler/codegen.o $
   src/compiler/macros.o $
   src/compiler/library.o $

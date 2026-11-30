@@ -214,8 +214,38 @@ int main(int argc, char **argv) {
         return 1;
     }
 
-    // Use expanded forms for code generation
-    // (Original exprs still need to be freed later)
+    // Built-in libraries are already linked into generated programs.
+    size_t program_count = 0;
+    for (size_t i = 0; i < expanded_count; i++) {
+        ast_node_t *form = expanded[i];
+        if (!ast_is_pair(form) || !ast_is_symbol(ast_car(form)) ||
+            strcmp(symbol_name(ast_car(form)), "import") != 0) {
+            expanded[program_count++] = form;
+            continue;
+        }
+
+        ast_node_t *imports = ast_cdr(form);
+        for (; ast_is_pair(imports); imports = ast_cdr(imports)) {
+            ast_node_t *name = ast_car(imports);
+            if (!ast_is_pair(name) || !ast_is_symbol(ast_car(name))) break;
+            ast_node_t *tail = ast_cdr(name);
+            if (!ast_is_pair(tail) || !ast_is_symbol(ast_car(tail)) ||
+                !ast_is_nil(ast_cdr(tail))) break;
+            char *parts[] = {symbol_name(ast_car(name)), symbol_name(ast_car(tail))};
+            if (!is_builtin_library(parts, 2)) break;
+        }
+        if (!ast_is_nil(imports)) {
+            fprintf(stderr, "%s:%d: import requires plain built-in library names\n",
+                    input_file, form->line);
+            macro_env_free(macro_env);
+            free(expanded);
+            for (size_t j = 0; j < count; j++) ast_free(exprs[j]);
+            free(exprs);
+            free(source);
+            library_registry_free(lib_reg);
+            return 1;
+        }
+    }
 
     // Code generation
     FILE *out = stdout;
@@ -235,7 +265,7 @@ int main(int argc, char **argv) {
 
     codegen_t cg;
     codegen_init(&cg, out, input_file);
-    codegen_emit_program(&cg, expanded, expanded_count);
+    codegen_emit_program(&cg, expanded, program_count);
 
     if (output_file) {
         fclose(out);

@@ -1,10 +1,10 @@
-# Plagnostic Scheme Embedding API
+# Plague Scheme Embedding API
 
-This document describes how to embed Scheme code compiled with Plagnostic Scheme (pscm) into C/C++ applications.
+This document describes how to embed Scheme code compiled with Plague Scheme (pscm) into C/C++ applications.
 
 ## Overview
 
-Plagnostic Scheme compiles Scheme source code to portable C code. The generated C code can be linked with the runtime library to create standalone executables or embedded into larger applications.
+Plague Scheme compiles Scheme source code to portable C code. The generated C code can be linked with the runtime library to create standalone executables or embedded into larger applications.
 
 ## Quick Start
 
@@ -415,9 +415,30 @@ The GC-enabled runtime is recommended for:
 
 The current implementation is not thread-safe. Do not call Scheme runtime functions from multiple threads simultaneously.
 
+## Hash tables
+
+Plague Scheme supports a subset of SRFI 125 through `(scheme hash-table)` and two SRFI 128 procedures through `(scheme comparator)`. A string-keyed table can store any Scheme value, including lists and `#f`.
+
+```scheme
+(import (scheme base) (scheme comparator) (scheme hash-table))
+
+(define strings
+  (make-comparator (lambda (key) (string? key))
+                   (lambda (a b) (string=? a b))
+                   #f
+                   (lambda (key) (string-hash key))))
+(define settings (make-hash-table strings))
+(hash-table-set! settings "size" (list 640 480) "enabled" #f)
+(hash-table-ref/default settings "size" '())  ; => (640 480)
+(hash-table-contains? settings "enabled")   ; => #t
+(hash-table-delete! settings "enabled")     ; => 1
+```
+
+The constructor accepts one hashable comparator. Use `hash-table?` to recognize tables. `hash-table-set!` accepts alternating keys and values, and `hash-table-delete!` accepts multiple keys and returns the number removed. The compiler accepts plain built-in library imports. Comparator callbacks should be pure, and keys must keep the same equality and hash behavior while stored.
+
 ## Supported R7RS Features
 
-Plagnostic Scheme implements a substantial subset of R7RS-small:
+Plague Scheme implements a substantial subset of R7RS-small:
 
 - **Core forms**: lambda, if, define, set!, quote, quasiquote
 - **Derived forms**: let, let*, letrec, cond, case, and, or, when, unless, do, begin

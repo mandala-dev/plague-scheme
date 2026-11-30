@@ -1,24 +1,11 @@
 #include "codegen.h"
+#include "memory.h"
 #include <string.h>
 #include <stdlib.h>
 
-// Memory helpers
 static void *xmalloc(size_t size) {
     void *p = malloc(size);
     if (!p) { fprintf(stderr, "Out of memory\n"); exit(1); }
-    return p;
-}
-
-static char *xstrdup(const char *s) {
-    char *p = xmalloc(strlen(s) + 1);
-    strcpy(p, s);
-    return p;
-}
-
-static char *xstrndup(const char *s, size_t n) {
-    char *p = xmalloc(n + 1);
-    memcpy(p, s, n);
-    p[n] = '\0';
     return p;
 }
 
@@ -64,8 +51,8 @@ void env_free(env_t *env) {
 
 void env_add(env_t *env, const char *name, const char *c_name, int is_param, int closure_idx) {
     binding_t *b = xmalloc(sizeof(binding_t));
-    b->name = xstrdup(name);
-    b->c_name = xstrdup(c_name);
+    b->name = compiler_strdup(name);
+    b->c_name = compiler_strdup(c_name);
     b->is_param = is_param;
     b->closure_idx = closure_idx;
     b->next = env->bindings;
@@ -158,7 +145,7 @@ static void add_free_var(char ***vars, size_t *count, size_t *cap, const char *n
         *cap = (*cap == 0) ? 8 : (*cap * 2);
         *vars = realloc(*vars, *cap * sizeof(char *));
     }
-    (*vars)[(*count)++] = xstrdup(name);
+    (*vars)[(*count)++] = compiler_strdup(name);
 }
 
 static void collect_free_vars(codegen_t *cg, ast_node_t *expr, env_t *bound, char ***vars, size_t *count, size_t *cap) {
@@ -518,6 +505,14 @@ primitive_t primitives[] = {
     {"bytevector", "scm_bytevector_n", 0, -1, 1},
     {"bytevector-copy", "scm_bytevector_copy", 1, 1, 0},
     {"bytevector-append", "scm_bytevector_append_n", 0, -1, 1},
+    {"make-comparator", "scm_make_comparator", 4, 4, 0},
+    {"string-hash", "scm_string_hash", 1, 1, 0},
+    {"make-hash-table", "scm_make_hash_table", 1, 1, 0},
+    {"hash-table?", "scm_hash_tablep", 1, 1, 0},
+    {"hash-table-ref/default", "scm_hash_table_ref_default", 3, 3, 0},
+    {"hash-table-contains?", "scm_hash_table_contains", 2, 2, 0},
+    {"hash-table-set!", "scm_hash_table_set", 1, -1, 1},
+    {"hash-table-delete!", "scm_hash_table_delete", 1, -1, 1},
     {"utf8->string", "scm_utf8_to_string", 1, 1, 0},
     {"string->utf8", "scm_string_to_utf8", 1, 1, 0},
     // Port predicates
@@ -730,7 +725,7 @@ static void emit_let(codegen_t *cg, ast_node_t *expr, const char *result, int in
         ast_node_t *val = ast_car(ast_cdr(binding));
 
         temps[i] = new_temp(cg);
-        names[i] = xstrdup(symbol_name(var));
+        names[i] = compiler_strdup(symbol_name(var));
 
         emit_indent(cg); fprintf(out, "scm_val %s;\n", temps[i]);
         emit_expr(cg, val, temps[i]);  // Binding values are not in tail position
@@ -875,7 +870,7 @@ static void emit_define(codegen_t *cg, ast_node_t *expr, const char *result) {
 
         // Register global before compiling (for recursion)
         toplevel_def_t *def = xmalloc(sizeof(toplevel_def_t));
-        def->name = xstrdup(name);
+        def->name = compiler_strdup(name);
         def->c_name = c_name;
         def->next = cg->globals;
         cg->globals = def;
@@ -935,7 +930,7 @@ static void emit_define(codegen_t *cg, ast_node_t *expr, const char *result) {
 
         // Register global
         toplevel_def_t *def = xmalloc(sizeof(toplevel_def_t));
-        def->name = xstrdup(name);
+        def->name = compiler_strdup(name);
         def->c_name = c_name;
         def->next = cg->globals;
         cg->globals = def;
@@ -1578,7 +1573,7 @@ void codegen_emit_program(codegen_t *cg, ast_node_t **exprs, size_t count) {
                 snprintf(c_name, strlen(sane_name) + 8, "_g_%s", sane_name);
                 free(sane_name);
                 toplevel_def_t *def = xmalloc(sizeof(toplevel_def_t));
-                def->name = xstrdup(name);
+                def->name = compiler_strdup(name);
                 def->c_name = c_name;
                 def->next = cg->globals;
                 cg->globals = def;
@@ -1634,7 +1629,7 @@ void codegen_emit_program(codegen_t *cg, ast_node_t **exprs, size_t count) {
     // Emit main body to temp file
     fprintf(cg->func_out, "// Main body\n");
     fprintf(cg->func_out, "static void _run_main(void) {\n");
-    fprintf(cg->func_out, "    scm_val _result;\n\n");
+    fprintf(cg->func_out, "    scm_val _result = SCM_VOID;\n\n");
 
     cg->indent = 1;
     for (size_t i = 0; i < count; i++) {
