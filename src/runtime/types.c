@@ -1,0 +1,536 @@
+#include "types.h"
+#include <stdlib.h>
+#include <string.h>
+#include <stdio.h>
+
+// Boehm GC integration
+// Define PSCM_USE_BOEHM_GC to enable garbage collection
+#ifdef PSCM_USE_BOEHM_GC
+#include <gc.h>
+#define scm_alloc(size) GC_MALLOC(size)
+#define scm_strdup(s) GC_STRDUP(s)
+#else
+// Fallback allocator (no GC - memory is never freed)
+static void *scm_alloc(size_t size) {
+    void *ptr = malloc(size);
+    if (!ptr) {
+        fprintf(stderr, "Out of memory\n");
+        exit(1);
+    }
+    memset(ptr, 0, size);
+    return ptr;
+}
+#define scm_strdup(s) strdup(s)
+#endif
+
+// Symbol table for interning
+#define SYMBOL_TABLE_SIZE 1024
+static scm_val symbol_table[SYMBOL_TABLE_SIZE];
+
+static uint32_t hash_string(const char *s, size_t len) {
+    uint32_t hash = 5381;
+    for (size_t i = 0; i < len; i++) {
+        hash = ((hash << 5) + hash) + (uint32_t)s[i];
+    }
+    return hash;
+}
+
+void scm_init(void) {
+#ifdef PSCM_USE_BOEHM_GC
+    // Initialize Boehm GC
+    GC_INIT();
+#endif
+    memset(symbol_table, 0, sizeof(symbol_table));
+    // Initialize standard ports
+    scm_stdin_port = scm_make_port(stdin, SCM_PORT_INPUT | SCM_PORT_TEXTUAL, "<stdin>");
+    scm_stdout_port = scm_make_port(stdout, SCM_PORT_OUTPUT | SCM_PORT_TEXTUAL, "<stdout>");
+    scm_stderr_port = scm_make_port(stderr, SCM_PORT_OUTPUT | SCM_PORT_TEXTUAL, "<stderr>");
+}
+
+void scm_shutdown(void) {
+#ifdef PSCM_USE_BOEHM_GC
+    // Run final garbage collection
+    GC_gcollect();
+#endif
+    // Note: We don't explicitly free memory - GC handles it or we leak (acceptable for short programs)
+}
+
+// Pair operations
+scm_val scm_cons(scm_val car, scm_val cdr) {
+    scm_pair_t *pair = scm_alloc(sizeof(scm_pair_t));
+    pair->header.type = SCM_TYPE_PAIR;
+    pair->header.size = sizeof(scm_pair_t);
+    pair->car = car;
+    pair->cdr = cdr;
+    return scm_from_ptr(pair);
+}
+
+scm_val scm_car(scm_val v) {
+    if (!scm_is_pair(v)) {
+        fprintf(stderr, "car: not a pair\n");
+        exit(1);
+    }
+    scm_pair_t *pair = (scm_pair_t *)scm_to_ptr(v);
+    return pair->car;
+}
+
+scm_val scm_cdr(scm_val v) {
+    if (!scm_is_pair(v)) {
+        fprintf(stderr, "cdr: not a pair\n");
+        exit(1);
+    }
+    scm_pair_t *pair = (scm_pair_t *)scm_to_ptr(v);
+    return pair->cdr;
+}
+
+void scm_set_car(scm_val v, scm_val val) {
+    if (!scm_is_pair(v)) {
+        fprintf(stderr, "set-car!: not a pair\n");
+        exit(1);
+    }
+    scm_pair_t *pair = (scm_pair_t *)scm_to_ptr(v);
+    pair->car = val;
+}
+
+void scm_set_cdr(scm_val v, scm_val val) {
+    if (!scm_is_pair(v)) {
+        fprintf(stderr, "set-cdr!: not a pair\n");
+        exit(1);
+    }
+    scm_pair_t *pair = (scm_pair_t *)scm_to_ptr(v);
+    pair->cdr = val;
+}
+
+// String
+scm_val scm_make_string(const char *s, size_t len) {
+    scm_string_t *str = scm_alloc(sizeof(scm_string_t) + len + 1);
+    str->header.type = SCM_TYPE_STRING;
+    str->header.size = sizeof(scm_string_t) + len + 1;
+    str->length = len;
+    memcpy(str->data, s, len);
+    str->data[len] = '\0';
+    return scm_from_ptr(str);
+}
+
+// Symbol interning
+scm_val scm_intern(const char *name, size_t len) {
+    uint32_t hash = hash_string(name, len);
+    uint32_t idx = hash % SYMBOL_TABLE_SIZE;
+
+    // Linear probing
+    for (uint32_t i = 0; i < SYMBOL_TABLE_SIZE; i++) {
+        uint32_t probe = (idx + i) % SYMBOL_TABLE_SIZE;
+        scm_val entry = symbol_table[probe];
+
+        if (entry == 0) {
+            // Empty slot, create new symbol
+            scm_symbol_t *sym = scm_alloc(sizeof(scm_symbol_t) + len + 1);
+            sym->header.type = SCM_TYPE_SYMBOL;
+            sym->header.size = sizeof(scm_symbol_t) + len + 1;
+            sym->length = len;
+            sym->hash = hash;
+            memcpy(sym->name, name, len);
+            sym->name[len] = '\0';
+            scm_val result = scm_from_ptr(sym);
+            symbol_table[probe] = result;
+            return result;
+        }
+
+        if (scm_is_symbol(entry)) {
+            scm_symbol_t *sym = (scm_symbol_t *)scm_to_ptr(entry);
+            if (sym->length == len && memcmp(sym->name, name, len) == 0) {
+                return entry;
+            }
+        }
+    }
+
+    fprintf(stderr, "Symbol table full\n");
+    exit(1);
+}
+
+scm_val scm_make_symbol(const char *s, size_t len) {
+    return scm_intern(s, len);
+}
+
+// Flonum
+scm_val scm_make_flonum(double d) {
+    scm_flonum_t *f = scm_alloc(sizeof(scm_flonum_t));
+    f->header.type = SCM_TYPE_FLONUM;
+    f->header.size = sizeof(scm_flonum_t);
+    f->value = d;
+    return scm_from_ptr(f);
+}
+
+// Character
+scm_val scm_make_char(uint32_t c) {
+    scm_char_t *ch = scm_alloc(sizeof(scm_char_t));
+    ch->header.type = SCM_TYPE_CHAR;
+    ch->header.size = sizeof(scm_char_t);
+    ch->codepoint = c;
+    return scm_from_ptr(ch);
+}
+
+// Vector
+scm_val scm_make_vector(size_t len, scm_val fill) {
+    scm_vector_t *vec = scm_alloc(sizeof(scm_vector_t) + len * sizeof(scm_val));
+    vec->header.type = SCM_TYPE_VECTOR;
+    vec->header.size = sizeof(scm_vector_t) + len * sizeof(scm_val);
+    vec->length = len;
+    for (size_t i = 0; i < len; i++) {
+        vec->elements[i] = fill;
+    }
+    return scm_from_ptr(vec);
+}
+
+scm_val scm_make_bytevector(size_t len, uint8_t fill) {
+    scm_bytevector_t *bv = scm_alloc(sizeof(scm_bytevector_t) + len);
+    bv->header.type = SCM_TYPE_BYTEVEC;
+    bv->header.size = sizeof(scm_bytevector_t) + len;
+    bv->length = len;
+    memset(bv->data, fill, len);
+    return scm_from_ptr(bv);
+}
+
+// Port
+scm_val scm_stdin_port = SCM_VOID;
+scm_val scm_stdout_port = SCM_VOID;
+scm_val scm_stderr_port = SCM_VOID;
+
+scm_val scm_make_port(FILE *file, uint8_t flags, const char *name) {
+    scm_port_t *port = scm_alloc(sizeof(scm_port_t));
+    port->header.type = SCM_TYPE_PORT;
+    port->header.size = sizeof(scm_port_t);
+    port->file = file;
+    port->flags = flags;
+    port->closed = 0;
+    port->name = name ? scm_strdup(name) : NULL;
+    return scm_from_ptr(port);
+}
+
+void scm_exact_range_error(void) {
+    fprintf(stderr, "exact number out of range\n");
+    exit(1);
+}
+
+static uint64_t magnitude64(int64_t n) {
+    return n < 0 ? 0 - (uint64_t)n : (uint64_t)n;
+}
+
+scm_val scm_try_make_rational(int64_t numerator, int64_t denominator) {
+    if (denominator == 0) return SCM_FALSE;
+
+    uint64_t n = magnitude64(numerator);
+    uint64_t d = magnitude64(denominator);
+    uint64_t a = n;
+    uint64_t b = d;
+    while (b != 0) {
+        uint64_t rest = a % b;
+        a = b;
+        b = rest;
+    }
+    n /= a;
+    d /= a;
+    int negative = (numerator < 0) != (denominator < 0);
+    uint64_t limit = negative ? magnitude64(SCM_FIXNUM_MIN) : SCM_FIXNUM_MAX;
+    if (n > limit || d > SCM_FIXNUM_MAX) return SCM_FALSE;
+    numerator = negative ? -(int64_t)n : (int64_t)n;
+    denominator = (int64_t)d;
+    if (denominator == 1) return scm_from_fixnum(numerator);
+
+    scm_rational_t *rat = scm_alloc(sizeof(scm_rational_t));
+    rat->header.type = SCM_TYPE_RATIONAL;
+    rat->header.size = sizeof(scm_rational_t);
+    rat->numerator = numerator;
+    rat->denominator = denominator;
+    return scm_from_ptr(rat);
+}
+
+scm_val scm_make_rational(int64_t numerator, int64_t denominator) {
+    if (denominator == 0) {
+        fprintf(stderr, "make-rational: division by zero\n");
+        exit(1);
+    }
+    scm_val value = scm_try_make_rational(numerator, denominator);
+    if (scm_is_false(value)) scm_exact_range_error();
+    return value;
+}
+
+// Complex number
+scm_val scm_make_complex(scm_val real, scm_val imag) {
+    // If imaginary part is exactly 0, return just the real part
+    if (scm_is_fixnum(imag) && scm_to_fixnum(imag) == 0) {
+        return real;
+    }
+    if (scm_is_flonum(imag)) {
+        scm_flonum_t *f = (scm_flonum_t *)scm_to_ptr(imag);
+        if (f->value == 0.0) {
+            return real;
+        }
+    }
+
+    scm_complex_t *cplx = scm_alloc(sizeof(scm_complex_t));
+    cplx->header.type = SCM_TYPE_COMPLEX;
+    cplx->header.size = sizeof(scm_complex_t);
+    cplx->real = real;
+    cplx->imag = imag;
+    return scm_from_ptr(cplx);
+}
+
+// Closure
+scm_val scm_make_closure(void *code, size_t num_free) {
+    scm_closure_t *clos = scm_alloc(sizeof(scm_closure_t) + num_free * sizeof(scm_val));
+    clos->header.type = SCM_TYPE_CLOSURE;
+    clos->header.size = sizeof(scm_closure_t) + num_free * sizeof(scm_val);
+    clos->code = code;
+    clos->num_free = (uint32_t)num_free;
+    return scm_from_ptr(clos);
+}
+
+#include <stdarg.h>
+
+// Create a thunk (pending tail call)
+static scm_val make_thunk(scm_val closure, size_t argc, scm_val *args) {
+    scm_thunk_t *thunk = scm_alloc(sizeof(scm_thunk_t));
+    thunk->header.type = SCM_TYPE_THUNK;
+    thunk->header.size = sizeof(scm_thunk_t);
+    thunk->closure = closure;
+    thunk->argc = (uint8_t)argc;
+    for (size_t i = 0; i < argc && i < SCM_THUNK_MAX_ARGS; i++) {
+        thunk->args[i] = args[i];
+    }
+    return scm_from_ptr(thunk);
+}
+
+scm_val scm_bounce(scm_val closure, scm_val arg0) {
+    scm_val args[1] = {arg0};
+    return make_thunk(closure, 1, args);
+}
+
+scm_val scm_bounce2(scm_val closure, scm_val arg0, scm_val arg1) {
+    scm_val args[2] = {arg0, arg1};
+    return make_thunk(closure, 2, args);
+}
+
+scm_val scm_bounce3(scm_val closure, scm_val arg0, scm_val arg1, scm_val arg2) {
+    scm_val args[3] = {arg0, arg1, arg2};
+    return make_thunk(closure, 3, args);
+}
+
+scm_val scm_bounce_n(scm_val closure, size_t argc, ...) {
+    scm_val args[SCM_THUNK_MAX_ARGS];
+    va_list ap;
+    va_start(ap, argc);
+    for (size_t i = 0; i < argc && i < SCM_THUNK_MAX_ARGS; i++) {
+        args[i] = va_arg(ap, scm_val);
+    }
+    va_end(ap);
+    return make_thunk(closure, argc, args);
+}
+
+// Invoke a closure directly with an array of arguments
+scm_val scm_invoke(scm_val closure, size_t argc, scm_val *argv) {
+    if (!scm_is_closure(closure)) {
+        fprintf(stderr, "invoke: not a procedure\n");
+        exit(1);
+    }
+
+    scm_closure_t *clos = (scm_closure_t *)scm_to_ptr(closure);
+    scm_closure_func_t func = (scm_closure_func_t)clos->code;
+
+    switch (argc) {
+        case 0:  return func(closure);
+        case 1:  return func(closure, argv[0]);
+        case 2:  return func(closure, argv[0], argv[1]);
+        case 3:  return func(closure, argv[0], argv[1], argv[2]);
+        case 4:  return func(closure, argv[0], argv[1], argv[2], argv[3]);
+        case 5:  return func(closure, argv[0], argv[1], argv[2], argv[3], argv[4]);
+        case 6:  return func(closure, argv[0], argv[1], argv[2], argv[3], argv[4], argv[5]);
+        case 7:  return func(closure, argv[0], argv[1], argv[2], argv[3], argv[4], argv[5], argv[6]);
+        case 8:  return func(closure, argv[0], argv[1], argv[2], argv[3], argv[4], argv[5], argv[6], argv[7]);
+        case 9:  return func(closure, argv[0], argv[1], argv[2], argv[3], argv[4], argv[5], argv[6], argv[7], argv[8]);
+        case 10: return func(closure, argv[0], argv[1], argv[2], argv[3], argv[4], argv[5], argv[6], argv[7], argv[8], argv[9]);
+        case 11: return func(closure, argv[0], argv[1], argv[2], argv[3], argv[4], argv[5], argv[6], argv[7], argv[8], argv[9], argv[10]);
+        case 12: return func(closure, argv[0], argv[1], argv[2], argv[3], argv[4], argv[5], argv[6], argv[7], argv[8], argv[9], argv[10], argv[11]);
+        default:
+            fprintf(stderr, "invoke: unsupported arity %zu\n", argc);
+            exit(1);
+    }
+}
+
+// Global escape state for call/cc
+// When an escape continuation is invoked, we set this flag and value
+// The trampoline checks this flag after each invoke
+static int escape_in_progress = 0;
+static scm_val escape_value = 0;
+static scm_val escape_target = 0;  // The continuation to escape to
+// This flag is set after an escape has been fully processed (not cleared until next scm_call)
+int scm_escape_occurred = 0;
+
+// Trampoline - execute thunks until a value is returned
+scm_val scm_trampoline(scm_val v) {
+    while (scm_is_thunk(v)) {
+        scm_thunk_t *thunk = (scm_thunk_t *)scm_to_ptr(v);
+        v = scm_invoke(thunk->closure, thunk->argc, thunk->args);
+
+        // Check for escape after each invoke - if escape continuation was called,
+        // discard current result and bounce to escape target instead
+        if (escape_in_progress) {
+            escape_in_progress = 0;
+            scm_escape_occurred = 1;  // Mark that escape happened
+            v = scm_bounce(escape_target, escape_value);
+            // Continue loop - v is now a thunk to the escape continuation
+        }
+    }
+    return v;
+}
+
+// Identity continuation - just returns its argument (used for non-tail calls)
+// This is a special "halt" continuation that terminates the trampoline.
+// When bounced to with scm_bounce(identity_k, value), it's called as identity(closure, value)
+static scm_val _identity_cont_code(scm_val _closure, scm_val _v) {
+    (void)_closure;
+    return _v;  // Return value directly, not a thunk - this exits the trampoline
+}
+
+static scm_val identity_cont = 0;
+
+static scm_val get_identity_cont(void) {
+    if (identity_cont == 0) {
+        identity_cont = scm_make_closure((void*)_identity_cont_code, 0);
+    }
+    return identity_cont;
+}
+
+// Escape continuation wrapper for call/cc
+// When user calls (k value), this is treated as regular CPS call: k(closure, _k, value)
+// But we want to bounce to the real escape continuation with just the value
+// The real escape continuation is stored in free_vars[0]
+static scm_val _escape_cont_wrapper(scm_val _closure, scm_val _k, scm_val _v) {
+    (void)_k;  // Ignore the caller's continuation - we're escaping!
+    scm_val real_k = ((scm_closure_t *)scm_to_ptr(_closure))->free_vars[0];
+    // Set escape flag - trampoline will check this and redirect
+    escape_in_progress = 1;
+    escape_value = _v;
+    escape_target = real_k;
+    return _v;  // Return value directly (will be ignored due to escape)
+}
+
+// Create an escape continuation wrapper for call/cc
+scm_val scm_make_escape_cont(scm_val k) {
+    scm_val wrapper = scm_make_closure((void*)_escape_cont_wrapper, 1);
+    ((scm_closure_t *)scm_to_ptr(wrapper))->free_vars[0] = k;
+    return wrapper;
+}
+
+// Call a CPS closure with arguments (passes identity continuation, trampolines result)
+scm_val scm_call(scm_val closure, size_t argc, ...) {
+    // Clear escape flag at start of each call
+    scm_escape_occurred = 0;
+
+    if (!scm_is_closure(closure)) {
+        fprintf(stderr, "call: not a procedure\n");
+        exit(1);
+    }
+
+    scm_closure_t *clos = (scm_closure_t *)scm_to_ptr(closure);
+    scm_closure_func_t func = (scm_closure_func_t)clos->code;
+
+    va_list args;
+    va_start(args, argc);
+
+    // We need to handle different arities
+    // This is a bit ugly but necessary for C variadic functions
+    scm_val argv[16];  // Support up to 16 arguments
+    if (argc > 14) {  // Leave room for closure and _k
+        fprintf(stderr, "call: too many arguments (max 14)\n");
+        exit(1);
+    }
+
+    for (size_t i = 0; i < argc; i++) {
+        argv[i] = va_arg(args, scm_val);
+    }
+    va_end(args);
+
+    // Get identity continuation for non-tail calls
+    scm_val k = get_identity_cont();
+    scm_val result;
+
+    // Call with the right number of arguments (CPS: add k after closure)
+    switch (argc) {
+        case 0:  result = func(closure, k); break;
+        case 1:  result = func(closure, k, argv[0]); break;
+        case 2:  result = func(closure, k, argv[0], argv[1]); break;
+        case 3:  result = func(closure, k, argv[0], argv[1], argv[2]); break;
+        case 4:  result = func(closure, k, argv[0], argv[1], argv[2], argv[3]); break;
+        case 5:  result = func(closure, k, argv[0], argv[1], argv[2], argv[3], argv[4]); break;
+        case 6:  result = func(closure, k, argv[0], argv[1], argv[2], argv[3], argv[4], argv[5]); break;
+        case 7:  result = func(closure, k, argv[0], argv[1], argv[2], argv[3], argv[4], argv[5], argv[6]); break;
+        case 8:  result = func(closure, k, argv[0], argv[1], argv[2], argv[3], argv[4], argv[5], argv[6], argv[7]); break;
+        default:
+            fprintf(stderr, "call: unsupported arity %zu\n", argc);
+            exit(1);
+    }
+
+    // Trampoline to get final result (handles CPS thunks)
+    return scm_trampoline(result);
+}
+
+// Multiple values support
+scm_val scm_make_values_n(size_t count, ...) {
+    // Single value: just return the value directly (no wrapping)
+    if (count == 1) {
+        va_list ap;
+        va_start(ap, count);
+        scm_val v = va_arg(ap, scm_val);
+        va_end(ap);
+        return v;
+    }
+
+    // Multiple values: wrap in a values object
+    if (count > SCM_VALUES_MAX) {
+        fprintf(stderr, "values: too many values (%zu, max %d)\n", count, SCM_VALUES_MAX);
+        exit(1);
+    }
+
+    scm_values_t *vals = scm_alloc(sizeof(scm_values_t));
+    vals->header.type = SCM_TYPE_VALUES;
+    vals->header.size = sizeof(scm_values_t);
+    vals->count = (uint8_t)count;
+
+    va_list ap;
+    va_start(ap, count);
+    for (size_t i = 0; i < count; i++) {
+        vals->values[i] = va_arg(ap, scm_val);
+    }
+    va_end(ap);
+
+    return scm_from_ptr(vals);
+}
+
+// call-with-values: call producer (0 args), then apply consumer to result(s)
+scm_val scm_call_with_values(scm_val producer, scm_val consumer) {
+    // Call the producer (no arguments)
+    scm_val result = scm_call(producer, 0);
+
+    // If result is a values object, unpack and call consumer with multiple args
+    if (scm_is_values(result)) {
+        scm_values_t *vals = (scm_values_t *)scm_to_ptr(result);
+        switch (vals->count) {
+            case 0:  return scm_call(consumer, 0);
+            case 1:  return scm_call(consumer, 1, vals->values[0]);
+            case 2:  return scm_call(consumer, 2, vals->values[0], vals->values[1]);
+            case 3:  return scm_call(consumer, 3, vals->values[0], vals->values[1], vals->values[2]);
+            case 4:  return scm_call(consumer, 4, vals->values[0], vals->values[1], vals->values[2], vals->values[3]);
+            case 5:  return scm_call(consumer, 5, vals->values[0], vals->values[1], vals->values[2], vals->values[3], vals->values[4]);
+            case 6:  return scm_call(consumer, 6, vals->values[0], vals->values[1], vals->values[2], vals->values[3], vals->values[4], vals->values[5]);
+            case 7:  return scm_call(consumer, 7, vals->values[0], vals->values[1], vals->values[2], vals->values[3], vals->values[4], vals->values[5], vals->values[6]);
+            case 8:  return scm_call(consumer, 8, vals->values[0], vals->values[1], vals->values[2], vals->values[3], vals->values[4], vals->values[5], vals->values[6], vals->values[7]);
+            default:
+                fprintf(stderr, "call-with-values: too many values (%d)\n", vals->count);
+                exit(1);
+        }
+    }
+
+    // Single value: call consumer with that one argument
+    return scm_call(consumer, 1, result);
+}

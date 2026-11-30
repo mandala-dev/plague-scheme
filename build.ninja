@@ -1,0 +1,76 @@
+# Plagnostic Scheme Compiler - Build Configuration
+# Requires: clang, ninja
+# Optional: Boehm GC (libgc) for garbage collection
+
+cc = clang
+cflags = -Wall -Wextra -Wpedantic -std=c99 -g -O2 -Isrc
+cflags_gc = -Wall -Wextra -Wpedantic -std=c99 -g -O2 -Isrc -DPSCM_USE_BOEHM_GC
+ldflags =
+ldflags_gc = -lgc
+
+# Compilation rule (standard)
+rule cc
+  command = $cc $cflags -c $in -o $out
+  description = CC $out
+
+# Compilation rule (with GC)
+rule cc_gc
+  command = $cc $cflags_gc -c $in -o $out
+  description = CC (GC) $out
+
+# Linking rule (standard)
+rule link
+  command = $cc $ldflags $in -o $out
+  description = LINK $out
+
+# Linking rule (with GC)
+rule link_gc
+  command = $cc $ldflags_gc $in -o $out
+  description = LINK (GC) $out
+
+# Compiler sources
+build src/compiler/lexer.o: cc src/compiler/lexer.c
+build src/compiler/parser.o: cc src/compiler/parser.c
+build src/compiler/codegen.o: cc src/compiler/codegen.c
+build src/compiler/macros.o: cc src/compiler/macros.c
+build src/compiler/library.o: cc src/compiler/library.c
+build src/compiler/main.o: cc src/compiler/main.c
+
+# Runtime sources (no GC)
+build src/runtime/types.o: cc src/runtime/types.c
+build src/runtime/prims.o: cc src/runtime/prims.c
+
+# Runtime sources (with GC)
+build src/runtime/types_gc.o: cc_gc src/runtime/types.c
+build src/runtime/prims_gc.o: cc_gc src/runtime/prims.c
+
+# Main compiler executable
+build pscm: link $
+  src/compiler/lexer.o $
+  src/compiler/parser.o $
+  src/compiler/codegen.o $
+  src/compiler/macros.o $
+  src/compiler/library.o $
+  src/compiler/main.o $
+  src/runtime/types.o $
+  src/runtime/prims.o
+
+# REPL sources
+build src/repl/repl.o: cc src/repl/repl.c
+
+# REPL executable
+build pscm-repl: link $
+  src/repl/repl.o $
+  src/compiler/lexer.o $
+  src/compiler/parser.o $
+  src/compiler/codegen.o $
+  src/compiler/macros.o $
+  src/compiler/library.o $
+  src/runtime/types.o $
+  src/runtime/prims.o
+
+# GC-enabled runtime library for user programs
+# Build with: ninja runtime-gc
+build runtime-gc: phony src/runtime/types_gc.o src/runtime/prims_gc.o
+
+default pscm
