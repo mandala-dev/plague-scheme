@@ -1,0 +1,138 @@
+section	production	evidence
+7.1.1	token	lexical-characters
+7.1.1	delimiter	lexical-characters
+7.1.1	intraline whitespace	string-continuation
+7.1.1	whitespace	lexical-characters
+7.1.1	vertical line	identifier-escapes reader-escapes
+7.1.1	line ending	lexical-characters
+7.1.1	comment	lexical-characters
+7.1.1	nested comment	lexical-characters
+7.1.1	comment text	lexical-characters
+7.1.1	comment cont	lexical-characters
+7.1.1	directive	port-fold-directives
+7.1.1	atmosphere	lexical-characters
+7.1.1	intertoken space	lexical-characters
+7.1.1	identifier	at-initial lexical-peculiar
+7.1.1	initial	at-initial lexical-peculiar
+7.1.1	letter	at-initial lexical-peculiar
+7.1.1	special initial	at-initial lexical-peculiar
+7.1.1	subsequent	at-initial lexical-peculiar
+7.1.1	digit	lexical-radices
+7.1.1	hex digit	lexical-radices
+7.1.1	explicit sign	at-initial lexical-peculiar
+7.1.1	special subsequent	at-initial lexical-peculiar
+7.1.1	inline hex escape	identifier-escapes reader-escapes
+7.1.1	hex scalar value	identifier-escapes reader-escapes
+7.1.1	mnemonic escape	identifier-escapes reader-escapes
+7.1.1	peculiar identifier	lexical-peculiar
+7.1.1	dot subsequent	lexical-peculiar
+7.1.1	sign subsequent	lexical-peculiar
+7.1.1	symbol element	identifier-escapes reader-escapes
+7.1.1	boolean	lexical-characters
+7.1.1	character	named-characters quoted-char-literal
+7.1.1	character name	named-characters quoted-char-literal
+7.1.1	string	identifier-escapes reader-escapes
+7.1.1	string element	string-continuation
+7.1.1	bytevector	reader-exact-byte bytevector-pattern
+7.1.1	byte	reader-exact-byte bytevector-pattern
+7.1.1	number	lexical-radices
+7.1.1	num R	lexical-radices
+7.1.1	complex R	complex-external imaginary-specials
+7.1.1	real R	lexical-radices
+7.1.1	ureal R	lexical-radices
+7.1.1	decimal 10	lexical-radices
+7.1.1	uinteger R	lexical-radices
+7.1.1	prefix R	lexical-radices
+7.1.1	infnan	complex-external imaginary-specials
+7.1.1	suffix	lexical-radices
+7.1.1	exponent marker	lexical-radices
+7.1.1	sign	lexical-radices
+7.1.1	exactness	lexical-radices
+7.1.1	radix 2	lexical-radices
+7.1.1	radix 8	lexical-radices
+7.1.1	radix 10	lexical-radices
+7.1.1	radix 16	lexical-radices
+7.1.1	digit 2	lexical-radices
+7.1.1	digit 8	lexical-radices
+7.1.1	digit 10	lexical-radices
+7.1.1	digit 16	lexical-radices
+7.1.2	datum	read-write-shapes reader-dotted
+7.1.2	simple datum	read-write-shapes reader-dotted
+7.1.2	symbol	escaped-unicode-symbol identifier-escapes
+7.1.2	compound datum	read-write-shapes reader-dotted
+7.1.2	list	read-write-shapes reader-dotted
+7.1.2	abbreviation	quasiquote-prefixes
+7.1.2	abbrev prefix	quasiquote-prefixes
+7.1.2	vector	reader-vector-cycle reader-sharing
+7.1.2	label	reader-vector-cycle reader-sharing
+7.1.3	expression	quoted-char-literal read-write-shapes
+7.1.3	literal	quoted-char-literal read-write-shapes
+7.1.3	self-evaluating	quoted-char-literal read-write-shapes
+7.1.3	quotation	quoted-char-literal read-write-shapes
+7.1.3	procedure call	evaluation-order primitive-as-value
+7.1.3	operator	evaluation-order primitive-as-value
+7.1.3	operand	evaluation-order primitive-as-value
+7.1.3	lambda expression	procedure-fresh-locations rest-arguments
+7.1.3	formals	procedure-fresh-locations rest-arguments
+7.1.3	body	internal-initializer-order
+7.1.3	sequence	internal-initializer-order
+7.1.3	command	internal-initializer-order
+7.1.3	conditional	false-only chibi:4.1
+7.1.3	test	false-only chibi:4.1
+7.1.3	consequent	false-only chibi:4.1
+7.1.3	alternate	false-only chibi:4.1
+7.1.3	assignment	shared-location
+7.1.3	derived expression	do-loop case-lambda-rest quasiquote
+7.1.3	cond clause	cond-arrow
+7.1.3	recipient	cond-arrow
+7.1.3	case clause	case-arrow
+7.1.3	binding spec	let-parallel letrec-star-order
+7.1.3	mv binding spec	values-dotted
+7.1.3	iteration spec	do-default-step do-loop
+7.1.3	case-lambda clause	case-lambda-dispatch
+7.1.3	init	let-parallel letrec-star-order
+7.1.3	step	do-default-step do-loop
+7.1.3	do result	do-default-step do-loop
+7.1.3	macro use	internal-generated-definitions let-syntax-empty-definition-group
+7.1.3	keyword	internal-generated-definitions let-syntax-empty-definition-group
+7.1.3	macro block	internal-generated-definitions let-syntax-empty-definition-group
+7.1.3	syntax spec	internal-generated-definitions let-syntax-empty-definition-group
+7.1.3	includer	host:evaluator_cli host:evaluator_datums_and_definitions
+7.1.4	quasiquotation	quasiquote-nested quasiquote-prefixes
+7.1.4	qq template 0	quasiquote-nested quasiquote-prefixes
+7.1.4	quasiquotation D	quasiquote-nested quasiquote-prefixes
+7.1.4	qq template D	quasiquote-nested quasiquote-prefixes
+7.1.4	list qq template D	quasiquote-nested quasiquote-prefixes
+7.1.4	vector qq template D	quasiquote-vector
+7.1.4	unquotation D	quasiquote-nested quasiquote-prefixes
+7.1.4	qq template or splice D	quasiquote-vector
+7.1.4	splicing unquotation D	quasiquote-vector
+7.1.5	transformer spec	macro-custom-ellipsis macro-vector-pattern macro-flatten binding:base:_ binding:base:...
+7.1.5	syntax rule	macro-custom-ellipsis macro-vector-pattern macro-flatten binding:base:_ binding:base:...
+7.1.5	pattern	macro-custom-ellipsis macro-vector-pattern macro-flatten binding:base:_ binding:base:...
+7.1.5	pattern datum	bytevector-pattern macro-numeric-datum
+7.1.5	template	macro-custom-ellipsis macro-vector-pattern macro-flatten binding:base:_ binding:base:...
+7.1.5	template element	macro-custom-ellipsis macro-vector-pattern macro-flatten binding:base:_ binding:base:...
+7.1.5	template datum	macro-custom-ellipsis macro-vector-pattern macro-flatten binding:base:_ binding:base:...
+7.1.5	pattern identifier	macro-custom-ellipsis macro-vector-pattern macro-flatten binding:base:_ binding:base:...
+7.1.5	ellipsis	macro-custom-ellipsis macro-vector-pattern macro-flatten binding:base:_ binding:base:...
+7.1.5	underscore	macro-custom-ellipsis macro-vector-pattern macro-flatten binding:base:_ binding:base:...
+7.1.6	program	host:evaluator_cli internal-initializer-order
+7.1.6	command or definition	host:evaluator_cli internal-initializer-order
+7.1.6	definition	internal-definition-location rest-arguments
+7.1.6	def formals	internal-definition-location rest-arguments
+7.1.6	constructor	record-fields internal-record-literal
+7.1.6	field spec	record-fields internal-record-literal
+7.1.6	field name	record-fields internal-record-literal
+7.1.6	accessor	record-fields internal-record-literal
+7.1.6	mutator	record-fields internal-record-literal
+7.1.6	syntax definition	internal-generated-definitions
+7.1.7	library	host:evaluator_library host:evaluator_cli
+7.1.7	library name	host:evaluator_library host:evaluator_cli
+7.1.7	library name part	host:evaluator_library host:evaluator_cli
+7.1.7	library declaration	host:evaluator_library host:evaluator_cli
+7.1.7	import declaration	host:evaluator_library host:evaluator_cli
+7.1.7	export spec	host:evaluator_library host:evaluator_cli
+7.1.7	import set	host:evaluator_library host:evaluator_cli
+7.1.7	cond-expand clause	feature-grammar host:evaluator_cli
+7.1.7	feature requirement	feature-grammar host:evaluator_cli

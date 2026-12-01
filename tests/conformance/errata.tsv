@@ -1,0 +1,34 @@
+number	section	oracle	observation	evidence
+1	3.1	required	Interaction definitions persist across submissions	host:evaluator_host
+2	7.1.5	diagnostic	A transformer rule needs a list at its root	host:evaluator_datums_and_definitions
+3	6.3	diagnostic	Reject nonbooleans even after an unequal pair	host:evaluator_datums_and_definitions
+4	4.1.2	required	Quoted and self-evaluating character literals agree	quoted-char-literal
+5	7.1.1	required	Escape vertical bars in strings and quotes and backslashes in identifiers	identifier-escapes reader-escapes
+6	7.3	required	A matching case arrow passes its key to the recipient	case-arrow binding:base:case
+7	7.1.1	required	An at-sign can begin an identifier	at-initial
+8	References	editorial	Bibliographic link to SRFI 4	-
+9	4.2.2	required	Install letrec* initializers in order	letrec-star-order
+10	7.1.5	required	Bytevector patterns compare byte contents	bytevector-pattern
+11	1.3.4	required	Base bindings enter an explicitly imported program	environment-rename host:evaluator_services
+12	5.3.3	required	Bind both results of exact-integer-sqrt	integer-sqrt binding:base:exact-integer-sqrt
+13	4.3.1	required	A local transformer body can start with an expression	let-syntax-empty-definition-group
+14	6.6	editorial	Unicode database reference for case conversion	-
+15	7.3	required	Case-lambda selects the first matching fixed or rest clause	case-lambda-dispatch
+16	4.3.2	editorial	Terminology for literal identifiers in a pattern	-
+17	-	withdrawn	Entry removed by the errata maintainers	-
+18	Differences	editorial	Typographical correction to R6RS comparison	-
+19	Differences	editorial	Historical explanation of differing numeric predicates	-
+20	6.4	diagnostic	Reject a list index equal to the list length	host:evaluator_datums_and_definitions
+21	B	profile	Representable exact arithmetic stays exact and the bounded profile omits exact-closed	exact-closure-profile host:evaluator_data
+22	A	required	R5RS imports transformer syntax and auxiliary keywords	r5rs-macro-auxiliaries host:evaluator_exports
+23	6.10	required	Visit string characters in order	binding:base:string-for-each
+24	6.2.6	disputed	The published example for an inexact zero imaginary component conflicts with the prose. The evaluator preserves that complex representation	real-zero-imag-profile
+25	6.6	profile	Simple folding maps Cherokee small letters to capitals	cherokee-fold
+26	7.1.7	required	Test a library name inside the library feature requirement	feature-grammar
+27	6.14	editorial	Historical TAI offset at the Unix epoch	-
+28	6.6	profile	The Unicode decimal property excludes superscript numerals	binding:char:char-numeric? binding:char:digit-value
+29	6.5	diagnostic	Reject nonsymbols even after an unequal pair	host:evaluator_datums_and_definitions
+30	7.1.1	required	Use explicit ASCII identifier characters and the permitted non-ASCII categories	at-initial host:evaluator_reader escaped-unicode-symbol
+31	1.1	required	Resolve introduced and use-site identifiers at their lexical bindings	internal-generated-definitions introduced-unbound-literal
+32	6.12	required	The null environment supplies syntax without arithmetic procedures	report-environments
+33	4.3.3	diagnostic	A transformer can diagnose a malformed intermediate binding	host:evaluator_datums_and_definitions

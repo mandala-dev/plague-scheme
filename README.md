@@ -4,12 +4,12 @@ A Scheme-to-C compiler targeting R7RS-small, designed for both standalone progra
 
 ## Features
 
-- **R7RS-small compliance** - Implements the small language standard
+- **R7RS-small target** - The embedded evaluator passes 173 portable programs, behavioral probes for all 557 Appendix A bindings and all 1,240 assertions in the unmodified Chibi R7RS-small fixture on Windows. Debug, Release and sanitizer results are in the [Windows qualification report](docs/R7RS-WINDOWS.md). [Compatibility roadmap](docs/R7RS-ROADMAP.md)
 - **Compiles to portable C99** - Generated code works on any platform with a C compiler
-- **Proper tail calls** - CPS transformation with trampolining ensures no stack overflow
-- **First-class continuations** - Full `call/cc` support
+- **Embedded tail calls** - The evaluator runs a million mutual tail calls through its explicit evaluation loop
+- **First-class continuations** - The evaluator supports repeated `call/cc` re-entry, including across host calls and collection
 - **Hygienic macros** - `syntax-rules` with proper hygiene
-- **Numeric tower** - Fixnums, flonums, rationals, and complex numbers
+- **Numeric tower** - Fixnums, flonums, rationals, and complex numbers. See the [data and numeric profile](docs/DATA-NUMERIC-PROFILE.md) for exact ranges, precision and supported syntax
 - **Embeddable** - Easy integration into C/C++ applications
 - **Optional GC** - Boehm garbage collector support for long-running programs
 
@@ -45,6 +45,10 @@ clang program.c src/runtime/types.c src/runtime/prims.c -Isrc -o program
 # Run
 ./program
 ```
+
+Programs that call Scheme `read` also need `src/compiler/read.c`,
+`src/compiler/lexer.c`, `src/compiler/parser.c` and `src/compiler/memory.c`
+in the generated C link command. The CMake embedding library includes them.
 
 ### Example Program
 
@@ -86,6 +90,10 @@ Options:
 ```
 
 The REPL evaluates input in a persistent VM. Use `ninja pscm-eval` and `./build/bin/pscm-eval.exe script.scm` to run a multi-form file. Add `--repl` before the filename to continue interactively.
+
+The evaluator supports user libraries, renamed macro and procedure imports,
+and includes relative to the source file. Hosts can supply both library and
+include source from memory. [Embedding guide](docs/EMBEDDING.md#library-system)
 
 ## Supported R7RS Features
 
@@ -179,7 +187,7 @@ int main(void) {
 
 ## Garbage Collection
 
-The embedded evaluator has a per-VM tracing collector. A host calls `pscm_vm_collect` between evaluations and retains handles to Scheme values it needs afterward. The terminal REPL collects after each submission. [Embedding guide](docs/EMBEDDING.md)
+The embedded evaluator has a per-VM tracing collector. A host can collect between evaluations with `pscm_vm_collect` or enable collection during long Scheme calls with `pscm_vm_set_gc_interval`. Retained handles keep host values alive across either kind of collection. The runner and REPL use a 1 MiB interval. [Embedding guide](docs/EMBEDDING.md)
 
 Standalone programs compiled to C can enable Boehm GC for long-running workloads.
 
@@ -218,12 +226,13 @@ Scheme Source
 
 ### CPS Transformation
 
-All function calls use Continuation-Passing Style (CPS) with trampolining:
+Generated Scheme procedures use continuation-passing style (CPS) and a trampoline.
+
 - Every function takes an extra continuation parameter
 - Tail calls return thunks instead of making direct calls
 - A trampoline loop executes thunks until a final value is reached
 
-This guarantees proper tail recursion without stack overflow, even for millions of recursive calls.
+The embedded evaluator has its own explicit stack for pending Scheme work. Its tail-call and continuation tests run through the public C API. The roadmap tracks the corresponding generated-C work in milestone 7. [Control tests](tests/embed/test_control.c) and [roadmap](docs/R7RS-ROADMAP.md).
 
 ### Value Representation
 

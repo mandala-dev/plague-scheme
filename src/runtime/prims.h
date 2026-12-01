@@ -3,6 +3,21 @@
 
 #include "types.h"
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef enum {
+#define PSCM_BUILTIN(id, name, minimum, maximum, ...) SCM_BUILTIN_##id,
+#include "builtins.def"
+#undef PSCM_BUILTIN
+    SCM_BUILTIN_COUNT
+} scm_builtin_id;
+
+const char *scm_builtin_name(scm_builtin_id id);
+scm_val scm_builtin_procedure(scm_builtin_id id);
+scm_val scm_builtin_invoke(scm_builtin_id id, size_t argc, const scm_val *argv);
+
 // Arithmetic primitives
 scm_val scm_add(scm_val a, scm_val b);
 scm_val scm_sub(scm_val a, scm_val b);
@@ -178,10 +193,14 @@ scm_val scm_assoc(scm_val obj, scm_val alist);
 // More list operations
 scm_val scm_list_ref(scm_val lst, scm_val k);
 scm_val scm_list_tail(scm_val lst, scm_val k);
+scm_val scm_set_car_prim(scm_val pair, scm_val value);
+scm_val scm_set_cdr_prim(scm_val pair, scm_val value);
+scm_val scm_cadr(scm_val list);
 scm_val scm_listp(scm_val v);
 
 // Conversion
 scm_val scm_number_to_string(scm_val n);
+scm_val scm_number_from_text(const char *text,size_t size,int radix);
 scm_val scm_string_to_number(scm_val s);
 scm_val scm_symbol_to_string(scm_val sym);
 scm_val scm_string_to_symbol(scm_val s);
@@ -220,6 +239,17 @@ scm_val scm_current_input_port(void);
 scm_val scm_current_output_port(void);
 scm_val scm_current_error_port(void);
 
+// Byte access shared by the datum reader and port primitives. -2 means I/O error.
+int scm_port_get_byte(void *port);
+int scm_port_unget_byte(void *port, int byte);
+scm_val scm_read(int argc, ...);
+scm_val scm_open_input_string(scm_val text);
+scm_val scm_open_output_string(void);
+scm_val scm_get_output_string(scm_val port);
+scm_val scm_write_shared(int argc, ...);
+
+const char *scm_file_path(scm_val filename);
+scm_val scm_datum_text(scm_val datum, int shared);
 // File ports
 scm_val scm_open_input_file(scm_val filename);
 scm_val scm_open_output_file(scm_val filename);
@@ -255,6 +285,7 @@ scm_val scm_pop_exception_handler(void);
 scm_val scm_raise(scm_val obj);
 scm_val scm_raise_continuable(scm_val obj);
 scm_val scm_error_object(int argc, ...);  // (error message obj ...)
+scm_val scm_make_error_object(scm_val message, scm_val irritants);
 scm_val scm_error_objectp(scm_val v);
 scm_val scm_error_message(scm_val err);
 scm_val scm_error_irritants(scm_val err);
@@ -265,16 +296,24 @@ typedef struct {
     scm_header_t header;
     scm_val message;    // String message
     scm_val irritants;  // List of irritants
+    int kind;
 } scm_error_object_t;
 
+enum { SCM_FILE_ERROR = 1, SCM_READ_ERROR };
+scm_val scm_io_error(int kind, const char *message, scm_val irritant);
 #define SCM_TYPE_ERROR 14
 
 // Dynamic-wind
 scm_val scm_dynamic_wind(scm_val before, scm_val thunk, scm_val after);
 
 // Higher-order functions
+enum { SCM_APPLY_MAX_ARGS = 64 };
+size_t scm_spread_arguments(size_t count, const scm_val *inputs, scm_val *out);
 scm_val scm_apply(int argc, ...);  // (apply proc arg1 ... args)
 scm_val scm_map(int argc, ...);    // (map proc list1 ...)
 scm_val scm_for_each(int argc, ...); // (for-each proc list1 ...)
 
+#ifdef __cplusplus
+}
+#endif
 #endif // PSCM_PRIMS_H

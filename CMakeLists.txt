@@ -3,7 +3,14 @@ project(PlagueScheme LANGUAGES C)
 
 add_library(plague_scheme_embed STATIC
     src/embed/eval.c
+    src/embed/machine.c
+    src/embed/record.c
+    src/embed/library.c
+    src/embed/syntax.c
+    src/compiler/syntax.c
+    src/compiler/features.c
     src/compiler/lexer.c
+    src/compiler/read.c
     src/compiler/parser.c
     src/compiler/memory.c
     src/runtime/types.c
@@ -24,6 +31,50 @@ if(CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR)
         add_executable(test_eval tests/embed/test_eval.c)
         target_link_libraries(test_eval PRIVATE plague_scheme_embed)
         add_test(NAME evaluator_host COMMAND test_eval)
+        add_executable(test_services tests/embed/test_services.c)
+        target_link_libraries(test_services PRIVATE plague_scheme_embed)
+        add_test(NAME evaluator_services COMMAND test_services)
+        add_executable(test_eval_datums tests/embed/test_eval_datums.c)
+        target_link_libraries(test_eval_datums PRIVATE plague_scheme_embed)
+        add_test(NAME evaluator_datums_and_definitions COMMAND test_eval_datums)
+        set_tests_properties(evaluator_datums_and_definitions PROPERTIES TIMEOUT 30)
+        add_executable(test_exports tests/embed/test_exports.c)
+        target_link_libraries(test_exports PRIVATE plague_scheme_embed)
+        add_test(NAME evaluator_exports COMMAND test_exports ${CMAKE_CURRENT_SOURCE_DIR}/tests/conformance/exports.tsv)
+        add_executable(test_data tests/embed/test_data.c)
+        target_link_libraries(test_data PRIVATE plague_scheme_embed)
+        add_test(NAME evaluator_data COMMAND test_data)
+        add_executable(test_control tests/embed/test_control.c)
+        target_link_libraries(test_control PRIVATE plague_scheme_embed)
+        add_test(NAME evaluator_control COMMAND test_control)
+        add_executable(test_boundary tests/embed/test_boundary.c)
+        target_link_libraries(test_boundary PRIVATE plague_scheme_embed)
+        add_test(NAME evaluator_boundary COMMAND test_boundary)
+        add_executable(test_reader_oom tests/embed/test_reader_oom.c)
+        target_link_libraries(test_reader_oom PRIVATE plague_scheme_embed)
+        add_test(NAME evaluator_reader_oom COMMAND test_reader_oom)
+        add_executable(test_reader tests/embed/test_reader.c)
+        target_link_libraries(test_reader PRIVATE plague_scheme_embed)
+        add_test(NAME evaluator_reader COMMAND test_reader)
+        add_executable(test_library tests/embed/test_library.c)
+        target_link_libraries(test_library PRIVATE plague_scheme_embed)
+        add_test(NAME evaluator_library COMMAND test_library)
+        include(CheckLanguage)
+        check_language(CXX)
+        if(CMAKE_CXX_COMPILER)
+            enable_language(CXX)
+            add_executable(test_embed_cpp tests/embed/test_embed.cpp)
+            target_compile_features(test_embed_cpp PRIVATE cxx_std_11)
+            target_link_libraries(test_embed_cpp PRIVATE plague_scheme_embed)
+            add_test(NAME evaluator_cpp COMMAND test_embed_cpp)
+        endif()
+        add_executable(test_exit tests/embed/test_exit.c)
+        target_link_libraries(test_exit PRIVATE plague_scheme_embed)
+        add_test(NAME evaluator_exit COMMAND test_exit)
+        set_tests_properties(evaluator_exit PROPERTIES PASS_REGULAR_EXPRESSION "host survived")
+        add_executable(test_active_collection tests/embed/test_active_collection.c)
+        target_link_libraries(test_active_collection PRIVATE plague_scheme_embed)
+        add_test(NAME evaluator_active_collection COMMAND test_active_collection)
         add_executable(test_collection tests/embed/test_collection.c)
         target_link_libraries(test_collection PRIVATE plague_scheme_embed)
         add_test(NAME evaluator_collection COMMAND test_collection)
@@ -32,17 +83,39 @@ if(CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR)
             -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/embed/runner.cmake)
         find_package(Python3 QUIET COMPONENTS Interpreter)
         if(Python3_Interpreter_FOUND)
-            set(baseline "${CMAKE_CURRENT_SOURCE_DIR}/tests/conformance/evaluator-baseline.tsv")
-            set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${baseline}")
-            file(STRINGS "${baseline}" passing_cases REGEX "^[^\t]+\tPASS$")
-            set(case_args)
-            foreach(row IN LISTS passing_cases)
-                string(REGEX REPLACE "\tPASS$" "" case_name "${row}")
-                list(APPEND case_args --case "${case_name}")
-            endforeach()
-            add_test(NAME evaluator_regressions COMMAND ${Python3_EXECUTABLE}
-                ${CMAKE_CURRENT_SOURCE_DIR}/tests/conformance/run.py
-                --runner $<TARGET_FILE:pscm-eval> ${case_args})
+            add_test(NAME evaluator_chibi COMMAND ${Python3_EXECUTABLE}
+                ${CMAKE_CURRENT_SOURCE_DIR}/tests/conformance/run_chibi.py $<TARGET_FILE:pscm-eval>)
+            function(add_conformance_gate name baseline)
+                set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${baseline}")
+                file(STRINGS "${baseline}" passing_cases REGEX "^[^\t]+\tPASS$")
+                set(case_args)
+                foreach(row IN LISTS passing_cases)
+                    string(REGEX REPLACE "\tPASS$" "" case_name "${row}")
+                    list(APPEND case_args --case "${case_name}")
+                endforeach()
+                add_test(NAME ${name} COMMAND ${Python3_EXECUTABLE}
+                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/conformance/run.py ${ARGN} ${case_args})
+            endfunction()
+            set(corpus "${CMAKE_CURRENT_SOURCE_DIR}/tests/conformance")
+            add_test(NAME evaluator_bindings COMMAND ${Python3_EXECUTABLE} "${corpus}/run_bindings.py"
+                $<TARGET_FILE:pscm-eval> --results "${CMAKE_CURRENT_BINARY_DIR}/binding-results.tsv")
+            add_test(NAME evaluator_optional_arguments COMMAND pscm-eval
+                "${corpus}/optional-arguments.scm")
+            set_tests_properties(evaluator_optional_arguments PROPERTIES
+                PASS_REGULAR_EXPRESSION "PASS optional arguments")
+            add_test(NAME evaluator_generated COMMAND ${Python3_EXECUTABLE} "${corpus}/run_generated.py"
+                $<TARGET_FILE:pscm-eval>)
+            add_test(NAME evaluator_coverage COMMAND ${Python3_EXECUTABLE} "${corpus}/coverage.py")
+            add_test(NAME evaluator_regressions COMMAND ${Python3_EXECUTABLE} "${corpus}/run.py"
+                --runner $<TARGET_FILE:pscm-eval> --runner-arg=--steps --runner-arg=30000000)
+            find_program(PSCM_TEST_CLANG clang)
+            if(PSCM_TEST_CLANG)
+                add_executable(pscm src/compiler/main.c src/compiler/codegen.c
+                    src/compiler/macros.c src/compiler/library.c)
+                target_link_libraries(pscm PRIVATE plague_scheme_embed)
+                add_conformance_gate(compiler_regressions "${corpus}/compiler-baseline.tsv"
+                    --compiler $<TARGET_FILE:pscm> --cc ${PSCM_TEST_CLANG})
+            endif()
         endif()
     endif()
 endif()

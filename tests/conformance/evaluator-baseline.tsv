@@ -1,11 +1,11 @@
 case	status	diagnostic
 reader-radix	PASS
-reader-datum-comment	FAIL	2:13: invalid datum
-reader-block-comment	FAIL	2:13: invalid datum
-reader-bar-symbol	FAIL	2:32: invalid datum
+reader-datum-comment	PASS
+reader-block-comment	PASS
+reader-bar-symbol	PASS
 reader-dotted	PASS
-reader-sharing	FAIL	2:16: invalid datum
-reader-cycle	FAIL	2:15: invalid datum
+reader-sharing	PASS
+reader-cycle	PASS
 false-only	PASS
 lexical-shadow	PASS
 shared-location	PASS
@@ -14,44 +14,161 @@ let-star	PASS
 internal-definitions	PASS
 rest-arguments	PASS
 primitive-as-value	PASS
-apply-rest	FAIL	line 2, column 9: unbound variable apply
+apply-rest	PASS
 short-circuit	PASS
-cond-arrow	FAIL	line 2, column 9: unbound variable cond
-case-arrow	FAIL	line 2, column 9: unbound variable case
-quasiquote	FAIL	line 0, column 0: unbound variable quasiquote
-do-loop	FAIL	line 2, column 9: unbound variable do
-tail-mutual	FAIL	line 2, column 6: unbound variable letrec
-macro-hygiene	FAIL	line 2, column 6: unbound variable let-syntax
-macro-ellipsis	FAIL	line 2, column 6: unbound variable let-syntax
-values-zero	FAIL	line 2, column 9: unbound variable call-with-values
-values-bind	FAIL	line 2, column 6: unbound variable let-values
-values-sequential	FAIL	line 2, column 6: unbound variable let*-values
-continuation-reentry	FAIL	line 2, column 35: unbound variable call/cc
-wind-exit	FAIL	line 2, column 23: unbound variable call/cc
-parameter-restoration	FAIL	line 2, column 15: unbound variable make-parameter
-guard-object	FAIL	line 2, column 11: unbound variable guard
-continuable	FAIL	line 2, column 14: unbound variable with-exception-handler
-division-sign	FAIL	line 2, column 6: unbound variable let-values
+cond-arrow	PASS
+case-arrow	PASS
+quasiquote	PASS
+do-loop	PASS
+tail-mutual	PASS
+macro-hygiene	PASS
+macro-ellipsis	PASS
+values-zero	PASS
+values-bind	PASS
+values-sequential	PASS
+continuation-reentry	PASS
+wind-exit	PASS
+parameter-restoration	PASS
+guard-object	PASS
+continuable	PASS
+division-sign	PASS
 ties-even	PASS
-integer-sqrt	FAIL	line 2, column 6: unbound variable let-values
+integer-sqrt	PASS
 rational-reduction	PASS
-number-roundtrip	FAIL	number->string: wrong number of arguments
-complex-components	FAIL	line 0, column 0: library is unavailable in the embedded evaluator
-inexact-transcendental	FAIL	line 0, column 0: library is unavailable in the embedded evaluator
-pair-mutation	FAIL	line 2, column 28: unbound variable set-cdr!
-cyclic-equality	FAIL	line 2, column 39: unbound variable set-cdr!
-vector-overlap	FAIL	line 2, column 15: unbound variable vector
-bytevector-overlap	FAIL	2:76: invalid datum
-string-copy	FAIL	line 2, column 15: unbound variable string-copy
-utf8-roundtrip	FAIL	line 2, column 16: unbound variable utf8->string
-char-fold	FAIL	line 0, column 0: library is unavailable in the embedded evaluator
-cxr-composition	FAIL	line 0, column 0: library is unavailable in the embedded evaluator
-record-fields	FAIL	line 2, column 14: unbound variable define-record-type
-case-lambda	FAIL	line 0, column 0: library is unavailable in the embedded evaluator
-lazy-memoization	FAIL	line 0, column 0: library is unavailable in the embedded evaluator
-read-eof	FAIL	line 0, column 0: library is unavailable in the embedded evaluator
-write-roundtrip	FAIL	line 0, column 0: library is unavailable in the embedded evaluator
-binary-port	FAIL	line 2, column 15: unbound variable open-output-bytevector
-eval-environment	FAIL	line 0, column 0: library is unavailable in the embedded evaluator
-jiffy-units	FAIL	line 0, column 0: library is unavailable in the embedded evaluator
-feature-selection	FAIL	line 2, column 6: unbound variable cond-expand
+number-roundtrip	PASS
+complex-components	PASS
+inexact-transcendental	PASS
+pair-mutation	PASS
+cyclic-equality	PASS
+vector-overlap	PASS
+bytevector-overlap	PASS
+string-copy	PASS
+utf8-roundtrip	PASS
+char-fold	PASS
+cxr-composition	PASS
+record-fields	PASS
+case-lambda	PASS
+lazy-memoization	PASS
+read-eof	PASS
+write-roundtrip	PASS
+binary-port	PASS
+eval-environment	PASS
+jiffy-units	PASS
+feature-selection	PASS
+macro-vector-pattern	PASS
+macro-flatten	PASS
+macro-custom-ellipsis	PASS
+reader-vector-cycle	PASS
+reader-exact-byte	PASS
+port-fold-directives	PASS
+guard-reraise	PASS
+map-many	PASS
+primitive-shadow	PASS
+continuation-operand	PASS
+values-dotted	PASS
+values-first-class	PASS
+primitive-tail	PASS
+division-modes	PASS
+division-inexact	PASS
+integer-root-remainder	PASS
+radix-rational	PASS
+decimal-roundtrip	PASS
+complex-external	PASS
+complex-transcendental	PASS
+exactness-equality	PASS
+number-read-write	PASS
+string-scalar-index	PASS
+string-width-mutation	PASS
+string-overlap	PASS
+string-slice-fill	PASS
+utf8-slice-units	PASS
+unicode-fold	PASS
+unicode-properties	PASS
+vector-string-conversion	PASS
+empty-slices	PASS
+aggregate-append	PASS
+cycle-difference	PASS
+symbol-identity	PASS
+record-generativity	PASS
+promise-recursive	PASS
+promise-chain	PASS
+promise-alias	PASS
+aggregate-map	PASS
+numeric-features	PASS
+rational-components	PASS
+list-copy-improper	PASS
+write-string-range	PASS
+association-comparator	PASS
+environment-rename	PASS
+environment-isolation	PASS
+environment-immutable	PASS
+environment-local-definition	PASS
+environment-values	PASS
+environment-continuation	PASS
+interaction-mutable	PASS
+report-environments	PASS
+library-availability	PASS
+derived-hygiene	PASS
+named-let-initializers	PASS
+case-lambda-rest	PASS
+quasiquote-nested	PASS
+quasiquote-vector	PASS
+do-default-step	PASS
+parameterized-current-ports	PASS
+call-with-port-values	PASS
+port-escape	PASS
+binary-slices	PASS
+empty-port-reads	PASS
+text-port-lines	PASS
+text-port-unicode	PASS
+port-kind-errors	PASS
+file-roundtrip	PASS
+redirect-files	PASS
+load-default-env	PASS
+load-restricted	PASS
+read-condition	PASS
+file-condition	PASS
+time-types	PASS
+display-compound	PASS
+eval-shared-datum	PASS
+eval-shared-expression	PASS
+sqrt-branch	PASS
+eval-shared-operands	PASS
+internal-definition-location	PASS
+dynamic-body-definitions	PASS
+internal-definition-literal	PASS
+internal-spliced-values	PASS
+internal-generated-definitions	PASS
+internal-record-literal	PASS
+internal-initializer-order	PASS
+internal-syntax-shadow	PASS
+introduced-unbound-literal	PASS
+at-initial	PASS
+quoted-char-literal	PASS
+identifier-escapes	PASS
+lexical-characters	PASS
+named-characters	PASS
+string-continuation	PASS
+lexical-radices	PASS
+lexical-peculiar	PASS
+bytevector-pattern	PASS
+letrec-star-order	PASS
+cherokee-fold	PASS
+lowercase-final-sigma	PASS
+evaluation-order	PASS
+type-disjointness	PASS
+procedure-fresh-locations	PASS
+numeric-equivalence	PASS
+exact-closure-profile	PASS
+feature-grammar	PASS
+let-syntax-empty-definition-group	PASS
+case-lambda-dispatch	PASS
+escaped-unicode-symbol	PASS
+real-zero-imag-profile	PASS
+reader-escapes	PASS
+imaginary-specials	PASS
+read-write-shapes	PASS
+macro-numeric-datum	PASS
+nul-identifier	PASS
+r5rs-macro-auxiliaries	PASS
+quasiquote-prefixes	PASS

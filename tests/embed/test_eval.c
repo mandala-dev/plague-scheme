@@ -107,6 +107,32 @@ int main(void) {
     CHECK(fgetc(other_output) == EOF && fgetc(stream) == EOF);
     CHECK(pscm_eval(host.vm, "original", "(add 1)", &value, &error) == PSCM_OK);
     CHECK(scm_to_fixnum(value) == 12);
+    CHECK(pscm_vm_collect(host.vm));
+    pscm_memory_stats baseline = pscm_vm_memory(host.vm);
+    CHECK(pscm_vm_set_gc_interval(host.vm, 2048));
+    for (int generation = 1; generation <= 512; generation++) {
+        char edit[192];
+        snprintf(edit, sizeof(edit), "(let ((version %d)) (on! 'tick (lambda (n) "
+                 "(if n (+ version n) (error \"tick failed\")))))", generation);
+        CHECK(pscm_eval(host.vm, "live.scm", edit, NULL, &error) == PSCM_OK);
+        CHECK(pscm_eval(host.vm, "live.scm", "(on! 'tick (lambda (", NULL, &error) == PSCM_INCOMPLETE);
+        CHECK(pscm_eval(host.vm, "live.scm", "]", NULL, &error) == PSCM_ERROR);
+        cancel = 1;
+        CHECK(pscm_eval(host.vm, "live.scm", "(on! 'tick (lambda (n) -1))", NULL, &error) == PSCM_ERROR);
+        CHECK(strstr(error.message, "interrupted"));
+        cancel = 0;
+        CHECK(!dispatch(&host, SCM_FALSE, &value, &error) && strstr(error.message, "tick failed"));
+        CHECK(dispatch(&host, scm_from_fixnum(3), &value, &error) && value == scm_from_fixnum(generation + 3));
+        if (generation % 32 == 0) {
+            CHECK(pscm_vm_collect(host.vm));
+            CHECK(pscm_vm_memory(host.vm).source_forms == baseline.source_forms + 1);
+            pscm_release(host.tick);
+            host.tick = NULL;
+            CHECK(pscm_vm_collect(host.vm));
+            CHECK(pscm_vm_memory(host.vm).heap_bytes == baseline.heap_bytes);
+            CHECK(pscm_vm_memory(host.vm).source_forms == baseline.source_forms);
+        }
+    }
     pscm_vm_destroy(other);
     fclose(other_output);
     pscm_vm_destroy(host.vm);

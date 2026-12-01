@@ -12,6 +12,51 @@ source buffer. Later submissions see earlier definitions and mutations. On
 Parsing completes before any form in a submission executes. A runtime
 error preserves earlier effects. Read `error.message` after failure.
 
+### Streams, conditions and return values
+
+Use `pscm_vm_create_with_ports(input, output, diagnostics, &error)` to
+set the three textual ports for a VM. A null stream selects the corresponding
+C standard stream. Keep each supplied `FILE *` open through VM destruction.
+Closing a borrowed port in Scheme closes its Scheme wrapper. The host still
+owns the stream. `pscm_vm_create(output, &error)` remains the output-only
+shorthand.
+
+For example, `(display (read-line) (current-error-port))` reads from that
+VM's input and writes to its error stream. Ordinary output goes to its
+current output port. Unhandled evaluator failures return to C, where the
+host decides how to present them. Character input and output on textual ports
+decode and encode UTF-8. Import `(scheme read)` to read one datum from
+the current or an explicit port. The same port can then supply the next
+character to `peek-char` or `read-char`. A single read accepts up to 64 KiB
+including leading comments and whitespace. String ports support the same
+operations. `write` prints cycles using datum labels, and `write-shared`
+also labels repeated pairs and vectors.
+
+An unhandled `raise`, `raise-continuable`, or `error` returns `PSCM_ERROR`
+with `error.has_condition` set. `error.condition` holds the original Scheme
+object, which can itself be `#f`. For `(error "bad input" x)`, use
+`scm_error_objectp`, `scm_error_message`, and `scm_error_irritants` from
+`runtime/prims.h` to inspect the message and list of irritants. Parser
+diagnostics, execution limits, and native `pscm_fail` calls report a
+message with `has_condition` clear. Scheme can handle explicit raises
+using `with-exception-handler`. A continuable handler can return values
+to the point where the condition was raised.
+
+On success, `pscm_eval` and `pscm_call` deliver a single `scm_val` result.
+Use `scm_values_count(result)` and `scm_values_ref(result, i, &item)` to
+read its values in order. An ordinary result counts as one, and `(values)`
+counts as zero. An out-of-range index returns false. Inside a native
+callback, `scm_make_values_array(count, items)` returns up to
+`SCM_VALUES_MAX` values (currently 16) to Scheme. A Scheme consumer
+receives them as arguments through `call-with-values`. The REPL prints
+each printable result on its own line.
+
+Retain a condition or result with `pscm_retain` before collecting its VM
+if C will use it afterward. Retaining a multiple-value result keeps its
+elements alive. [C host test](../tests/embed/test_boundary.c)
+
+### Host bindings and lifetime
+
 Use `pscm_register` to install a named native procedure with minimum and
 maximum arities, function and context pointer. The VM copies the name and
 borrows the context. The callback receives borrowed Scheme arguments,
@@ -28,6 +73,14 @@ Use values and handles only with their originating VM. Destroying the VM
 invalidates both. Use `pscm_with_vm` when C needs to construct heap
 arguments with runtime constructors. Run the VM on one host thread.
 
+### Continuations and tail calls
+
+The evaluator keeps pending Scheme calls in VM memory. Tail calls, including calls through `apply`, reuse the caller's continuation. A continuation captured with `call/cc` can be retained with `pscm_retain` and invoked repeatedly with `pscm_call` on the same VM. Its arguments become the values delivered to the saved computation. Resuming a continuation also runs any remaining forms from the original submission. Use `call-with-values` when the saved computation expects zero or several values.
+
+On a transfer, `dynamic-wind` runs the exit thunks from the inside out and the entry thunks from the outside in. Resumption restores the saved parameter values and exception handlers. Scheme entered through a nested C callback has its own continuation boundary. An attempt to transfer across that boundary returns a diagnostic. Nested library initialization and includes evaluated through a nested C invocation also have their own boundary. Leading includes in a procedure or binding body are spliced into that body. A continuation can resume a body initializer after the host collects the VM. [Host control tests](../tests/embed/test_control.c).
+
+### Execution limits and collection
+
 Set an evaluator step limit with `pscm_vm_set_budget`. The default is
 10,000 steps per outermost call, shared with nested Scheme calls from C.
 Use `pscm_vm_set_interrupt` to poll a host cancellation flag between
@@ -38,12 +91,25 @@ Call `pscm_vm_collect(vm)` between submissions or event deliveries to reclaim
 unreachable objects. Retain each Scheme value that C needs across collection,
 including values stored in a native context. A raw `scm_val` in host memory
 does not keep the object alive. Collection returns zero if the VM is active,
-including during native callbacks. The terminal REPL collects after each
-completed or failed submission. An embedding host chooses its own schedule.
+including during native callbacks.
+
+By default the host chooses when to collect. To reclaim temporary objects during
+a single long Scheme evaluation, call `pscm_vm_set_gc_interval(vm, bytes)`
+while the VM is idle. A positive interval triggers collection between outer
+evaluator steps when the managed heap has grown by that many bytes since the
+last collection. Zero restores manual scheduling. Retain borrowed heap values,
+including results and raised conditions, before the next evaluation or procedure
+call if the host will need them again. The procedure and arguments supplied to
+`pscm_call` stay live until it returns.
+
+Automatic collection pauses while native code and its nested Scheme calls run.
+A single primitive or nested call can still reach the heap limit before the
+next collection. The file runner and REPL use a 1 MiB interval. The REPL also
+collects after each completed or failed submission.
 
 The managed heap has a 64 MiB limit per VM.
-The evaluator frees parsed forms after evaluation once all closures using
-them have been reclaimed. `pscm_vm_memory` reports managed heap bytes
+The evaluator frees parsed forms after evaluation when closures and saved continuations have released
+their references. `pscm_vm_memory` reports managed heap bytes
 (including allocator headers) and the number of live top-level source forms.
 Parser and host allocations are outside the heap byte count.
 
@@ -54,6 +120,38 @@ Build with `ninja pscm-eval pscm-repl`. Run a file with
 `build/bin/pscm-repl.exe`, or preload definitions with
 `build/bin/pscm-eval.exe --repl script.scm`. The REPL prints expression
 results and continues after errors. Batch mode prints only explicit output.
+For a long computation, set the step budget before the filename, for example
+`build/bin/pscm-eval.exe --steps 30000000 script.scm`.
+
+### Command line, environment and exit
+
+A fresh VM sees `("plague-scheme")` as its command line and an empty environment.
+Use `pscm_vm_set_process_context(vm, argv, envp, &error)` to replace both.
+Pass null-terminated arrays with a program name in `argv[0]` and
+`NAME=VALUE` strings in `envp`. The VM copies them. A failed configuration
+keeps the previous context. Environment names use exact, case-sensitive
+matching. The runner supplies its environment, the script path, and any
+arguments following the path. Scripts can read them with `command-line`,
+`get-environment-variable`, and `get-environment-variables` from
+`(scheme process-context)`.
+
+When Scheme calls `exit` or `emergency-exit`, `pscm_eval` returns `PSCM_EXIT`
+or `PSCM_EMERGENCY_EXIT`. The boolean APIs `pscm_call` and `pscm_with_vm`
+return zero and put the same status in `error.status`. The host receives
+the original Scheme argument in `error.exit_value`, or `#t` when omitted.
+Retain a heap value before collecting the VM if you need it later. Rebuild
+C and C++ hosts against the updated `pscm_error` structure.
+
+Ordinary exit runs active evaluator `dynamic-wind` after procedures from
+innermost to outermost. Emergency exit skips them. An exit during native
+re-entry returns control to the C callback for cleanup and propagates when
+the callback returns. After the outermost call returns, the host may destroy
+the VM or start a fresh evaluation in its existing environment. Continuation
+capture and re-entry through wind frames remain roadmap work. [Host test](../tests/embed/test_exit.c)
+
+The CLI returns status 0 for an omitted argument or `#t`, passes exact integers
+from 0 through 255 through as exit codes, and returns 1 for other arguments.
+An exit during script preload ends the CLI before the first REPL prompt.
 
 ## Embedding compiled Scheme
 
@@ -514,18 +612,69 @@ Options:
 
 ## Library System
 
-R7RS-style libraries are supported via `define-library`:
+A host can submit a library declaration in one call to `pscm_eval` and
+import its exports in a later call on the same VM.
 
 ```scheme
-(define-library (mylib utils)
-  (export square double)
+(define-library (example counter)
+  (export tick! current)
   (import (scheme base))
   (begin
-    (define (square x) (* x x))
-    (define (double x) (* x 2))))
+    (define n 0)
+    (define (current) n)
+    (define-syntax tick!
+      (syntax-rules ()
+        ((_ amount) (set! n (+ n amount)))))))
+
+(import (rename (example counter) (tick! advance!)))
+(advance! 3)
+(current)  ; => 3
 ```
 
-Library files use the `.sld` extension and are searched in:
-1. Paths specified with `-L`
-2. Current directory
-3. `lib/` subdirectory
+The evaluator initializes each library on first import. Multiple imports
+share its bindings. Import sets support nested `only`, `except`, `prefix`,
+and `rename`. A library body sees its own definitions and selected imports.
+The interactive global environment starts with the existing built-ins.
+
+Install `pscm_vm_set_library_resolver` to load a missing library from a host
+resource. The callback receives the importing filename and the requested
+library name as a Scheme list. It returns a filename and the text of one
+`define-library` declaration. Its name must match the request. The VM also
+uses this callback for library availability checks in `cond-expand`, which
+can occur before initialization. Install `pscm_vm_set_include_resolver` for
+`include`, `include-ci` and `include-library-declarations`. It receives the
+importing filename and requested path. Both callbacks return zero for a
+missing resource. Returned strings must remain valid until the next resolver
+call. The VM copies the information it retains. [Public API](../src/embed/eval.h) and [in-memory resolver example](../tests/embed/test_library.c).
+
+The file runner resolves `(example counter)` as `example/counter.sld`
+relative to the importing file. Nested includes resolve relative to the
+file containing the include. A host-created VM accesses library and include
+files through its installed resolvers. `include-ci` and `#!fold-case` use Unicode identifier folding.
+
+The Scheme-to-C compiler accepts plain built-in imports. Both engines use
+`syntax-rules` for list and vector patterns, nested repetitions and custom
+ellipsis identifiers. The roadmap tracks compiler library loading and
+remaining binding and reader differences. [Conformance roadmap](R7RS-ROADMAP.md)
+
+## Evaluation environments and host services
+
+Use `pscm_eval` for a script or REPL that shares definitions across submissions. Use `pscm_eval_program` for a program with explicit imports. Its definitions and imported names live in a fresh scope. An import-free script uses the interaction environment. The file runner follows these rules and loads a `--repl` startup script into the interactive session.
+
+The evaluator provides all 16 Appendix A libraries. `environment` constructs an immutable environment from the specified import sets. The interaction environment is mutable and belongs to the VM. For example, the following program imports just one procedure into the environment used by `eval`.
+
+```scheme
+(import (scheme base) (scheme eval))
+(define arithmetic (environment '(rename (only (scheme base) +) (+ add))))
+(eval '(add 19 23) arithmetic) ; => 42
+```
+
+Scheme can construct code by sharing list tails. For example, with `args` bound to `(list 2 3)`, evaluating `(list 'list (cons '+ args) (cons '* args))` in a base environment returns `(5 6)`. Shared subexpressions execute at each occurrence. Quoted data can contain shared and cyclic pairs and vectors. A host can retain a procedure returned by `eval` and call it after VM collection.
+
+In a persistent session, `define-values` publishes its bindings together after the producer returns. If the value count is wrong or a destination rejects redefinition, existing bindings keep their values and new names stay unbound. Side effects performed by the producer persist. [Host regression tests](../tests/embed/test_eval_datums.c)
+
+`load` accepts a path and an optional environment. Its default is the VM's interaction environment. An installed include resolver supplies source and a diagnostic filename relative to the calling file. Without one, the VM opens the path through its configured file service. A continuation captured by loaded Scheme code can resume that file and the calling Scheme computation after control has returned to the host.
+
+Install a copied `scm_host_services_t` with `pscm_vm_set_host_services` between evaluations. The host retains its context pointer for the lifetime of those callbacks. Supply `open`, `exists`, and `remove` together for a custom filesystem. A successful open transfers ownership of the stream to the VM. Explicit close, idle collection and VM teardown release owned streams. The three streams passed to the VM constructor remain borrowed. Scheme can dynamically bind its current ports with `parameterize`, including across continuation exits and re-entry.
+
+A host may supply TAI seconds and a jiffy clock independently. A custom jiffy clock needs a positive exact frequency. By default the evaluator reports monotonic milliseconds and approximates TAI as the system's Unix time plus 37 seconds. A null services pointer restores the platform defaults. Scheme handlers and the C error boundary can distinguish file and read conditions via `file-error?` and `read-error?`. [Public API](../src/embed/eval.h) and [host service fixture](../tests/embed/test_services.c).

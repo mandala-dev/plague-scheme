@@ -5,6 +5,10 @@
 #include <stddef.h>
 #include <stdio.h>
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 /*
  * Value representation using tagged pointers (64-bit)
  *
@@ -50,6 +54,11 @@ typedef uint64_t scm_val;
 #define SCM_TYPE_COMPLEX  13 // Complex number (real/imaginary)
 #define SCM_TYPE_COMPARATOR 15
 #define SCM_TYPE_HASH_TABLE 16
+#define SCM_TYPE_RECORD 17
+#define SCM_TYPE_RECORD_TYPE 18
+#define SCM_TYPE_PROMISE 19
+#define SCM_TYPE_ENVIRONMENT 20
+#define SCM_TYPE_WIDE_RATIO 21
 
 // Immediate values (odd numbers that aren't valid pointers)
 #define SCM_NIL          ((scm_val)0x1ULL)
@@ -184,12 +193,18 @@ static inline int scm_is_values(scm_val v) {
     return scm_is_ptr(v) && scm_ptr_type(v) == SCM_TYPE_VALUES;
 }
 
-// String structure
+// UTF-8 bytes and Unicode scalar count. Storage permits width-changing mutation.
 typedef struct {
     scm_header_t header;
     size_t length;
     char data[];
 } scm_string_t;
+
+// A mutable string reserves four bytes per scalar plus a trailing NUL.
+// Derive its fixed character count while preserving the public UTF-8 data layout.
+static inline size_t scm_string_characters(const scm_string_t *s) {
+    return (s->header.size - sizeof(*s) - 1) / 4;
+}
 
 static inline int scm_is_string(scm_val v) {
     return scm_is_ptr(v) && scm_ptr_type(v) == SCM_TYPE_STRING;
@@ -234,12 +249,19 @@ static inline int scm_is_bytevector(scm_val v) {
 #define SCM_PORT_OUTPUT 2
 #define SCM_PORT_TEXTUAL 4
 #define SCM_PORT_BINARY 8
+#define SCM_PORT_BORROWED 16
+#define SCM_PORT_STRING 32
 
 typedef struct {
     scm_header_t header;
     FILE *file;
     uint8_t flags;
     uint8_t closed;
+    char *storage;
+    size_t length, capacity, position;
+    unsigned char unread[4];
+    unsigned unread_count;
+    int fold_case;
     char *name;  // File name for error messages
 } scm_port_t;
 
@@ -303,12 +325,29 @@ static inline int scm_is_complex(scm_val v) {
     return scm_is_ptr(v) && scm_ptr_type(v) == SCM_TYPE_COMPLEX;
 }
 
+// Extended exact values store a magnitude inline. For a ratio the magnitude
+// is the denominator and coefficient is the signed fixnum-sized numerator.
+typedef struct {
+    scm_header_t header;
+    int64_t coefficient;
+    uint32_t limb[];
+} scm_big_t;
+static inline int scm_is_bigint(scm_val v) {
+    return scm_is_ptr(v) && scm_ptr_type(v) == SCM_TYPE_BIGNUM;
+}
+static inline int scm_is_wide_ratio(scm_val v) {
+    return scm_is_ptr(v) && scm_ptr_type(v) == SCM_TYPE_WIDE_RATIO;
+}
+static inline int scm_is_extended(scm_val v) {
+    return scm_is_bigint(v) || scm_is_wide_ratio(v);
+}
+
 // Check if value is any numeric type
 static inline int scm_is_number(scm_val v) {
     if (scm_is_fixnum(v)) return 1;
     if (!scm_is_ptr(v)) return 0;
     int t = scm_ptr_type(v);
-    return t == SCM_TYPE_FLONUM || t == SCM_TYPE_RATIONAL || t == SCM_TYPE_COMPLEX;
+    return t == SCM_TYPE_BIGNUM || t == SCM_TYPE_WIDE_RATIO || t == SCM_TYPE_FLONUM || t == SCM_TYPE_RATIONAL || t == SCM_TYPE_COMPLEX;
 }
 
 // Check if value is a real number (not complex)
@@ -316,13 +355,13 @@ static inline int scm_is_real(scm_val v) {
     if (scm_is_fixnum(v)) return 1;
     if (!scm_is_ptr(v)) return 0;
     int t = scm_ptr_type(v);
-    return t == SCM_TYPE_FLONUM || t == SCM_TYPE_RATIONAL;
+    return t == SCM_TYPE_BIGNUM || t == SCM_TYPE_WIDE_RATIO || t == SCM_TYPE_FLONUM || t == SCM_TYPE_RATIONAL;
 }
 
 // Check if value is exact (fixnum or rational)
 static inline int scm_is_exact(scm_val v) {
     if (scm_is_fixnum(v)) return 1;
-    if (scm_is_rational(v)) return 1;
+    if (scm_is_rational(v) || scm_is_extended(v)) return 1;
     if (scm_is_complex(v)) {
         scm_complex_t *c = (scm_complex_t *)scm_to_ptr(v);
         return scm_is_exact(c->real) && scm_is_exact(c->imag);
@@ -360,12 +399,24 @@ scm_val scm_cdr(scm_val pair);
 void scm_set_car(scm_val pair, scm_val val);
 void scm_set_cdr(scm_val pair, scm_val val);
 
+scm_val scm_string_buffer(size_t characters);
 scm_val scm_make_string(const char *s, size_t len);
 scm_val scm_make_symbol(const char *s, size_t len);
 scm_val scm_make_flonum(double d);
 scm_val scm_make_char(uint32_t c);
 scm_val scm_make_vector(size_t len, scm_val fill);
 scm_val scm_make_bytevector(size_t len, uint8_t fill);
+// A successful open transfers ownership of a C stream to the runtime.
+typedef struct {
+    void *context;
+    FILE *(*open)(void *, const char *path, const char *mode);
+    int (*exists)(void *, const char *path);  // Boolean existence result.
+    int (*remove)(void *, const char *path);  // Zero on success, like remove().
+    double (*tai_seconds)(void *);
+    int64_t (*jiffies)(void *);
+    int64_t jiffies_per_second;
+} scm_host_services_t;
+
 scm_val scm_make_port(FILE *file, uint8_t flags, const char *name);
 scm_val scm_make_rational(int64_t numerator, int64_t denominator);
 scm_val scm_try_make_rational(int64_t numerator, int64_t denominator);
@@ -407,7 +458,14 @@ scm_val scm_make_escape_cont(scm_val k);
 // Multiple values support
 // Create a values object with n values (variadic)
 scm_val scm_make_values_n(size_t count, ...);
+scm_val scm_make_values_array(size_t count, const scm_val *values);
+size_t scm_values_count(scm_val result);
+// Returns zero for an out-of-range index. Heap values are borrowed.
+int scm_values_ref(scm_val result, size_t index, scm_val *value);
 // Call-with-values: call producer, then apply consumer to the result(s)
 scm_val scm_call_with_values(scm_val producer, scm_val consumer);
 
+#ifdef __cplusplus
+}
+#endif
 #endif // PSCM_TYPES_H

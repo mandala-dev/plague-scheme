@@ -1,0 +1,115 @@
+section	oracle	observation	evidence
+1.1	required	Lexical scope after macro expansion	internal-generated-definitions
+1.3.2	diagnostic	A signaled read error is catchable while ordinary error situations use the implementation diagnostic policy	read-condition host:evaluator_reader host:evaluator_reader_oom
+1.3.3	profile	Supported numeric and source bounds return a diagnostic to the host	host:evaluator_data host:evaluator_host
+2.1	required	Identifiers distinguish case and admit peculiar, escaped and non-ASCII names	lexical-peculiar at-initial identifier-escapes nul-identifier reader-bar-symbol
+2.1	profile	Unicode folding directives persist on a port	port-fold-directives host:evaluator_reader
+2.2	required	Whitespace, line comments, nested block comments and discarded datums separate tokens	lexical-characters reader-datum-comment reader-block-comment
+2.3	required	Quotation prefixes, dotted lists, vectors, bytevectors and booleans read as the corresponding data	quasiquote-prefixes reader-dotted read-write-shapes
+2.4	required	Datum labels preserve shared and circular structure	reader-sharing reader-cycle reader-vector-cycle
+2.4	diagnostic	Labels are scoped to one datum and must resolve to a concrete object	host:evaluator_reader
+3.1	required	A reference denotes the nearest lexical location	lexical-shadow internal-definition-location
+3.2	required	Standard object predicates distinguish the disjoint types	type-disjointness record-generativity
+3.3	required	External representations can be read independently of internal identity	read-write-shapes write-roundtrip
+3.4	required	Fresh mutable locations retain identity across mutation and closure capture	procedure-fresh-locations shared-location pair-mutation
+3.4	host	Reachable objects survive collection and unreachable objects are reclaimed	host:evaluator_collection host:evaluator_active_collection
+3.5	required	A tail call can recurse beyond native stack depth, directly, mutually and through apply	tail-mutual host:evaluator_control
+4.1.1	required	Variable access observes later assignment to the same location	shared-location
+4.1.2	required	Quotation produces the datum, and literal constants self-evaluate	quoted-char-literal chibi:4.1
+4.1.3	permitted	Each operand runs once, in any sequential order, and retains its argument position	evaluation-order
+4.1.3	required	Operators can be computed and primitive procedures are first class	primitive-as-value apply-rest primitive-shadow primitive-tail
+4.1.4	required	Lexical procedures allocate fresh argument bindings at each invocation	procedure-fresh-locations rest-arguments
+4.1.5	required	Only false selects the alternate and only the selected branch executes	false-only binding:base:if
+4.1.6	required	Assignment updates the lexical location shared with closures	shared-location
+4.1.7	required	Included text uses the enclosing lexical scope and relative source name; include-ci folds input	host:evaluator_cli host:evaluator_datums_and_definitions
+4.2.1	required	Short-circuit forms return their operand values and skip remaining operands	short-circuit binding:base:or binding:base:and
+4.2.1	required	Cond and case arrow clauses call the selected recipient	cond-arrow case-arrow
+4.2.1	required	Conditional expansion tests features and available libraries in clause order	feature-selection feature-grammar library-availability
+4.2.1	required	When and unless execute their bodies under opposite truth conditions	binding:base:when binding:base:unless
+4.2.2	required	Parallel initializers see the outer bindings and sequential initializers see earlier bindings	let-parallel let-star
+4.2.2	required	Recursive groups share locations and letrec* initializes them in source order	internal-definition-location letrec-star-order
+4.2.2	required	Value bindings accept multiple fixed, dotted or rest values	values-bind values-dotted values-sequential
+4.2.3	required	Sequencing returns the last expression after earlier effects	internal-initializer-order binding:base:begin
+4.2.4	required	Do steps use the prior iteration's values and omitted steps retain their variables	do-loop do-default-step
+4.2.4	required	Named let evaluates initializers in the outer scope	named-let-initializers
+4.2.5	required	Force memoizes results including recursively forced and chained promises	lazy-memoization promise-recursive promise-chain promise-alias
+4.2.6	required	Converters and dynamic parameter values follow continuation exit and re-entry	parameter-restoration host:evaluator_control
+4.2.7	required	Guard matches a raised object in the original environment or reraises it	guard-object guard-reraise dynamic-body-definitions
+4.2.8	required	Quasiquote expands at the matching depth and splices list and vector elements	quasiquote-nested quasiquote-vector quasiquote-prefixes
+4.2.9	required	Multiple arities select the first suitable case-lambda clause	case-lambda-dispatch case-lambda-rest case-lambda
+4.3.1	required	Local and recursive syntax bindings use their respective definition environments	binding:base:let-syntax binding:base:letrec-syntax
+4.3.2	required	Pattern literals compare lexical bindings, or names when both are unbound	macro-hygiene introduced-unbound-literal internal-definition-literal
+4.3.2	required	Repeated list and vector patterns preserve nesting, including zero matches	macro-ellipsis macro-vector-pattern macro-flatten
+4.3.2	required	Custom repetition markers and imported auxiliary identifiers work under renaming	macro-custom-ellipsis binding:base:... binding:base:_
+4.3.2	required	Nonidentifier patterns match their datum values	bytevector-pattern macro-numeric-datum
+4.3.2	required	Macro-generated definitions and templates retain definition-site references	internal-generated-definitions host:evaluator_library
+4.3.3	required	Expanding syntax-error reports the supplied diagnostic	binding:base:syntax-error host:evaluator_datums_and_definitions
+5.1	required	Programs run definitions and expressions in order with explicit imports	host:evaluator_cli host:evaluator_library
+5.2	required	Only, except, prefix and rename compose and repeated imports share bindings	environment-rename host:evaluator_library host:evaluator_services
+5.2	diagnostic	Conflicting imports leave the host namespace consistent	host:evaluator_library
+5.3.1	required	Top-level definitions establish or update locations in the interaction environment	interaction-mutable host:evaluator_datums_and_definitions
+5.3.2	required	A complete internal definition group has body-wide scope, including generated and spliced names	internal-spliced-values internal-generated-definitions internal-record-literal internal-definitions
+5.3.2	diagnostic	Reject reads or assignments to an uninitialized recursive binding	host:evaluator_datums_and_definitions
+5.3.3	required	Multiple-value definitions destructure the result into fixed and rest variables	internal-spliced-values binding:base:define-values
+5.3.3	host	A rejected multiple-value definition leaves earlier persistent bindings intact	host:evaluator_datums_and_definitions
+5.4	required	Internal transformers and imported macros use definition-site syntax	internal-syntax-shadow host:evaluator_library
+5.5	required	Each evaluation generates a distinct record type with checked fields, accessors and mutators	record-fields record-generativity host:evaluator_data
+5.6.1	required	Libraries initialize private state and export only their declared names or renamings	host:evaluator_library
+5.6.1	required	Library declarations can include other declarations and select conditional source	host:evaluator_cli
+5.6.2	required	A client can import and invoke a procedure and hygienic macro sharing private state	host:evaluator_library
+5.7	host	A persistent REPL continues after incomplete or erroneous submissions and prints multiple values	host:evaluator_cli host:evaluator_host
+6.1	required	Location-based equivalence distinguishes distinct mutable objects	binding:base:eqv? binding:base:eq?
+6.1	required	Numeric equivalence respects exactness while equal? terminates on finite cyclic graphs	numeric-equivalence cycle-difference cyclic-equality exactness-equality
+6.2.1	required	The numeric predicates implement the tower and distinguish exact integers	binding:base:number? binding:base:real? binding:base:rational? binding:base:integer?
+6.2.2	required	Arithmetic preserves exactness for representable exact operands	exact-closure-profile rational-reduction
+6.2.3	profile	Exact integer and rational resource boundaries signal errors according to the numeric profile	host:evaluator_data
+6.2.4	profile	Declared numeric extensions and feature identifiers agree with runtime behavior	numeric-features host:evaluator_data
+6.2.5	required	Radix and exactness prefixes, decimal exponents and rectangular and polar numbers parse	lexical-radices complex-external imaginary-specials reader-radix
+6.2.6	required	Division modes satisfy the quotient/remainder identity with the specified signs	division-modes division-sign division-inexact stress:arithmetic
+6.2.6	required	Integer square root returns a root and remainder, ties round to even and fractions reduce	integer-root-remainder ties-even rational-components
+6.2.6	profile	Binary64 and exact numbers compare correctly near the precision boundary	host:evaluator_data
+6.2.6	required	Complex transcendental operations and branch cuts follow the selected numeric profile	complex-transcendental sqrt-branch complex-components inexact-transcendental
+6.2.7	required	Printed numbers round-trip with the same exactness and radix, and invalid syntax yields false	number-read-write decimal-roundtrip radix-rational number-roundtrip
+6.3	required	Only two boolean values exist; other objects are truthy	false-only binding:base:boolean=?
+6.4	required	Pair mutation and append preserve shared tails; copying an improper list preserves its last cdr	pair-mutation list-copy-improper binding:base:append
+6.4	required	Membership and association return the matching substructure using the selected comparator	association-comparator binding:base:memq binding:base:assoc
+6.5	required	Symbols with the same spelling intern to the same object and round-trip through strings	symbol-identity escaped-unicode-symbol nul-identifier
+6.6	profile	Unicode scalar conversion, decimal digits, property tests and simple case folding use the pinned repertoire	unicode-properties cherokee-fold host:evaluator_data char-fold
+6.7	required	String indexes and slices refer to characters and mutations preserve aliases across byte-width changes	string-scalar-index string-width-mutation string-slice-fill
+6.7	required	Copy into an overlapping range behaves as if the source were saved	string-overlap string-copy
+6.7	profile	Full-string case mapping and folding support expansion and contextual final sigma	unicode-fold lowercase-final-sigma
+6.8	required	Vector operations respect bounds, aliases, overlapping moves and conversions	vector-overlap vector-string-conversion empty-slices
+6.9	required	Bytevector slices, destructive copies and UTF-8 conversion distinguish byte and character offsets	bytevector-overlap utf8-slice-units binary-slices utf8-roundtrip
+6.10	required	Apply spreads the final argument; map variants stop at the shortest input	apply-rest map-many aggregate-map
+6.10	required	Ordered traversal exposes callback effects in sequence	binding:base:for-each binding:base:vector-for-each binding:base:string-for-each
+6.10	required	Multiple values propagate through procedures, continuations and the C host boundary	values-zero values-first-class continuation-operand host:evaluator_boundary
+6.10	required	Captured continuations have unlimited extent and restore dynamic-wind thunks in order	continuation-reentry wind-exit host:evaluator_control
+6.11	required	Continuable handlers resume the raise site; noncontinuable conditions transfer to an outer handler	continuable guard-reraise host:evaluator_control
+6.11	required	Error objects preserve messages and irritants and I/O conditions have the required predicates	read-condition file-condition binding:base:error-object-irritants
+6.12	required	Eval resolves the supplied imports and accepts shared data and multiple values	environment-isolation environment-values eval-shared-operands eval-shared-datum
+6.12	required	Report, null and interaction environments expose the appropriate binding sets	report-environments interaction-mutable r5rs-macro-auxiliaries
+6.13.1	required	Close updates open predicates and call-with-port passes results to its caller	call-with-port-values port-escape binding:base:close-port
+6.13.1	required	File redirection and parameterized current ports restore the original streams	redirect-files parameterized-current-ports
+6.13.1	required	Binary files round-trip all octets and closed file state is observable	file-roundtrip binary-port
+6.13.2	required	Peek does not consume, EOF differs from empty reads and read-line recognizes line endings	binary-slices empty-port-reads text-port-lines text-port-unicode read-eof
+6.13.2	required	Read signals a read-error object on malformed external input	read-condition host:evaluator_reader host:evaluator_reader_oom
+6.13.3	required	Write and write-shared emit readable data with preserved cyclic or repeated structure	write-roundtrip binding:write:write-shared stress:datums
+6.13.3	required	Output operations honor character ranges and binary slices	write-string-range binary-slices
+6.13.3	profile	Display uses the implementation's human-readable rendering for compound data	display-compound
+6.14	required	Host command line, environment, file and clock operations deliver per-VM values	host:evaluator_services host:evaluator_cli jiffy-units time-types
+6.14	required	Exit unwinds dynamic extents and emergency exit returns immediately to the host	host:evaluator_exit
+6.14	required	Load evaluates in the supplied environment or the interaction environment by default	load-default-env host:evaluator_services
+7.2.1	reference	Abstract syntax describes core expressions exercised through the source evaluator	chibi:4.1
+7.2.2	reference	Semantic domains correspond to values and locations rather than additional public operations	type-disjointness shared-location
+7.2.3	reference	Core semantic functions model environments, expression evaluation and continuations	evaluation-order continuation-operand
+7.2.4	reference	Auxiliary semantic functions support assignment, truth and application	false-only shared-location apply-rest
+7.3	required	Derived forms implement the specified observable behavior independently of their implementation technique	chibi:4.2 case-arrow case-lambda-dispatch derived-hygiene
+A	required	All standard libraries expose exactly their inventoried bindings	host:evaluator_exports
+B	profile	Feature queries and conditional expansion agree with the documented platform profile	numeric-features feature-grammar host:evaluator_data
+6.4	required	Composed accessors select the nested car and cdr paths	cxr-composition
+6.8	required	Concatenating empty and nonempty collections preserves element order	aggregate-append
+6.12	required	Evaluation in an explicit environment permits local definitions and shares the dynamic continuation with its caller	eval-environment environment-local-definition environment-continuation
+6.12	required	A subexpression used twice in an evaluation datum produces an operand at both positions	eval-shared-expression
+6.12	diagnostic	Definitions and assignments to imported bindings in an immutable environment report a condition	environment-immutable
+6.13.1	profile	A textual string port and a binary bytevector port reject operations of the other kind	port-kind-errors
+6.14	diagnostic	A loaded program sees only the supplied environment and can raise a catchable unbound-variable error	load-restricted

@@ -1,0 +1,30 @@
+(import (scheme base) (scheme char) (scheme lazy) (scheme inexact) (scheme complex)
+        (scheme time) (scheme file) (scheme read) (scheme write) (scheme eval)
+        (scheme process-context) (scheme case-lambda) (scheme r5rs))
+
+(define passed 0)
+(define (test-begin . args) #f)
+(define (test-end . args) #f)
+(define (same-number? a b)
+  (or (eqv? a b) (and (number? b) (nan? a) (nan? b))))
+(define (matches? a b)
+  (or (equal? a b)
+      (and (number? a) (number? b) (inexact? a) (inexact? b)
+           (or (same-number? a b)
+               (< (magnitude (- a b)) (* 1e-7 (max 1.0 (magnitude a))))))))
+(define-syntax test
+  (syntax-rules ()
+    ((_ expected expr)
+     (let ((actual expr) (want expected))
+       (if (matches? actual want)
+           (set! passed (+ passed 1))
+           (begin (write (list 'expr "expected" want "observed" actual) (current-error-port))
+                  (newline (current-error-port))
+                  (error "Chibi assertion failed")))))))
+(define-syntax test-assert
+  (syntax-rules () ((_ label expr) (test #t (if expr #t #f)))))
+(define-syntax test-values
+  (syntax-rules () ((_ a b) (test (call-with-values (lambda () a) list)
+                                  (call-with-values (lambda () b) list)))))
+(define-syntax test-error
+  (syntax-rules () ((_ expr) (test #t (guard (e (else #t)) expr #f)))))

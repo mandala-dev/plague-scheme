@@ -1,0 +1,343 @@
+section	library	signature	evidence
+6.1	base	(eqv? obj1 obj2)	binding:base:eqv?
+6.1	base	(eq? obj1 obj2)	binding:base:eq?
+6.1	base	(equal? obj1 obj2)	binding:base:equal?
+6.2.6	base	(number? obj)	binding:base:number?
+6.2.6	base	(complex? obj)	binding:base:complex?
+6.2.6	base	(real? obj)	binding:base:real?
+6.2.6	base	(rational? obj)	binding:base:rational?
+6.2.6	base	(integer? obj)	binding:base:integer?
+6.2.6	base	(exact? z)	binding:base:exact?
+6.2.6	base	(inexact? z)	binding:base:inexact?
+6.2.6	base	(exact-integer? z)	binding:base:exact-integer?
+6.2.6	inexact	(finite? z)	binding:inexact:finite?
+6.2.6	inexact	(infinite? z)	binding:inexact:infinite?
+6.2.6	inexact	(nan? z)	binding:inexact:nan?
+6.2.6	base	(= z1 z2 z3 …)	binding:base:=
+6.2.6	base	(< x1 x2 x3 …)	binding:base:<
+6.2.6	base	(> x1 x2 x3 …)	binding:base:>
+6.2.6	base	(<= x1 x2 x3 …)	binding:base:<=
+6.2.6	base	(>= x1 x2 x3 …)	binding:base:>=
+6.2.6	base	(zero? z)	binding:base:zero?
+6.2.6	base	(positive? x)	binding:base:positive?
+6.2.6	base	(negative? x)	binding:base:negative?
+6.2.6	base	(odd? n)	binding:base:odd?
+6.2.6	base	(even? n)	binding:base:even?
+6.2.6	base	(max x1 x2 …)	binding:base:max
+6.2.6	base	(min x1 x2 …)	binding:base:min
+6.2.6	base	(+ z1 …)	binding:base:+
+6.2.6	base	(* z1 …)	binding:base:*
+6.2.6	base	(- z)	binding:base:- host:evaluator_optional_arguments
+6.2.6	base	(- z1 z2 …)	binding:base:- host:evaluator_optional_arguments
+6.2.6	base	(/ z)	binding:base:/ host:evaluator_optional_arguments
+6.2.6	base	(/ z1 z2 …)	binding:base:/ host:evaluator_optional_arguments
+6.2.6	base	(abs x)	binding:base:abs
+6.2.6	base	(floor/ n1 n2)	binding:base:floor/
+6.2.6	base	(floor-quotient n1 n2)	binding:base:floor-quotient
+6.2.6	base	(floor-remainder n1 n2)	binding:base:floor-remainder
+6.2.6	base	(truncate/ n1 n2)	binding:base:truncate/
+6.2.6	base	(truncate-quotient n1 n2)	binding:base:truncate-quotient
+6.2.6	base	(truncate-remainder n1 n2)	binding:base:truncate-remainder
+6.2.6	base	(quotient n1 n2)	binding:base:quotient
+6.2.6	base	(remainder n1 n2)	binding:base:remainder
+6.2.6	base	(modulo n1 n2)	binding:base:modulo
+6.2.6	base	(gcd n1 …)	binding:base:gcd
+6.2.6	base	(lcm n1 …)	binding:base:lcm
+6.2.6	base	(numerator q)	binding:base:numerator
+6.2.6	base	(denominator q)	binding:base:denominator
+6.2.6	base	(floor x)	binding:base:floor
+6.2.6	base	(ceiling x)	binding:base:ceiling
+6.2.6	base	(truncate x)	binding:base:truncate
+6.2.6	base	(round x)	binding:base:round
+6.2.6	base	(rationalize x y)	binding:base:rationalize
+6.2.6	inexact	(exp z)	binding:inexact:exp
+6.2.6	inexact	(log z)	binding:inexact:log host:evaluator_optional_arguments
+6.2.6	inexact	(log z1 z2)	binding:inexact:log host:evaluator_optional_arguments
+6.2.6	inexact	(sin z)	binding:inexact:sin
+6.2.6	inexact	(cos z)	binding:inexact:cos
+6.2.6	inexact	(tan z)	binding:inexact:tan
+6.2.6	inexact	(asin z)	binding:inexact:asin
+6.2.6	inexact	(acos z)	binding:inexact:acos
+6.2.6	inexact	(atan z)	binding:inexact:atan host:evaluator_optional_arguments
+6.2.6	inexact	(atan y x)	binding:inexact:atan host:evaluator_optional_arguments
+6.2.6	base	(square z)	binding:base:square
+6.2.6	inexact	(sqrt z)	binding:inexact:sqrt
+6.2.6	base	(exact-integer-sqrt k)	binding:base:exact-integer-sqrt
+6.2.6	base	(expt z1 z2)	binding:base:expt
+6.2.6	complex	(make-rectangular x1 x2)	binding:complex:make-rectangular
+6.2.6	complex	(make-polar x3 x4)	binding:complex:make-polar
+6.2.6	complex	(real-part z)	binding:complex:real-part
+6.2.6	complex	(imag-part z)	binding:complex:imag-part
+6.2.6	complex	(magnitude z)	binding:complex:magnitude
+6.2.6	complex	(angle z)	binding:complex:angle
+6.2.6	base	(inexact z)	binding:base:inexact
+6.2.6	base	(exact z)	binding:base:exact
+6.2.7	base	(number->string z)	binding:base:number->string host:evaluator_optional_arguments
+6.2.7	base	(number->string z radix)	binding:base:number->string host:evaluator_optional_arguments
+6.2.7	base	(string->number string)	binding:base:string->number host:evaluator_optional_arguments
+6.2.7	base	(string->number string radix)	binding:base:string->number host:evaluator_optional_arguments
+6.3	base	(not obj)	binding:base:not
+6.3	base	(boolean? obj)	binding:base:boolean?
+6.3	base	(boolean=? boolean1 boolean2 boolean3 …)	binding:base:boolean=?
+6.4	base	(pair? obj)	binding:base:pair?
+6.4	base	(cons obj1 obj2)	binding:base:cons
+6.4	base	(car pair)	binding:base:car
+6.4	base	(cdr pair)	binding:base:cdr
+6.4	base	(set-car! pair obj)	binding:base:set-car!
+6.4	base	(set-cdr! pair obj)	binding:base:set-cdr!
+6.4	base	(caar pair)	binding:base:caar
+6.4	base	(cadr pair)	binding:base:cadr
+6.4	base	(cdar pair)	binding:base:cdar
+6.4	base	(cddr pair)	binding:base:cddr
+6.4	cxr	(caaar pair)	binding:cxr:caaar
+6.4	cxr	(caadr pair)	binding:cxr:caadr
+6.4	cxr	(cdddar pair)	binding:cxr:cdddar
+6.4	cxr	(cddddr pair)	binding:cxr:cddddr
+6.4	base	(null? obj)	binding:base:null?
+6.4	base	(list? obj)	binding:base:list?
+6.4	base	(make-list k)	binding:base:make-list host:evaluator_optional_arguments
+6.4	base	(make-list k fill)	binding:base:make-list host:evaluator_optional_arguments
+6.4	base	(list obj …)	binding:base:list
+6.4	base	(length list)	binding:base:length
+6.4	base	(append list …)	binding:base:append
+6.4	base	(reverse list)	binding:base:reverse
+6.4	base	(list-tail list k)	binding:base:list-tail
+6.4	base	(list-ref list k)	binding:base:list-ref
+6.4	base	(list-set! list k obj)	binding:base:list-set!
+6.4	base	(memq obj list)	binding:base:memq
+6.4	base	(memv obj list)	binding:base:memv
+6.4	base	(member obj list)	binding:base:member host:evaluator_optional_arguments
+6.4	base	(member obj list compare)	binding:base:member host:evaluator_optional_arguments
+6.4	base	(assq obj alist)	binding:base:assq
+6.4	base	(assv obj alist)	binding:base:assv
+6.4	base	(assoc obj alist)	binding:base:assoc host:evaluator_optional_arguments
+6.4	base	(assoc obj alist compare)	binding:base:assoc host:evaluator_optional_arguments
+6.4	base	(list-copy obj)	binding:base:list-copy
+6.5	base	(symbol? obj)	binding:base:symbol?
+6.5	base	(symbol=? symbol1 symbol2 symbol3 …)	binding:base:symbol=?
+6.5	base	(symbol->string symbol)	binding:base:symbol->string
+6.5	base	(string->symbol string)	binding:base:string->symbol
+6.6	base	(char? obj)	binding:base:char?
+6.6	base	(char=? char1 char2 char3 …)	binding:base:char=?
+6.6	base	(char<? char1 char2 char3 …)	binding:base:char<?
+6.6	base	(char>? char1 char2 char3 …)	binding:base:char>?
+6.6	base	(char<=? char1 char2 char3 …)	binding:base:char<=?
+6.6	base	(char>=? char1 char2 char3 …)	binding:base:char>=?
+6.6	char	(char-ci=? char1 char2 char3 …)	binding:char:char-ci=?
+6.6	char	(char-ci<? char1 char2 char3 …)	binding:char:char-ci<?
+6.6	char	(char-ci>? char1 char2 char3 …)	binding:char:char-ci>?
+6.6	char	(char-ci<=? char1 char2 char3 …)	binding:char:char-ci<=?
+6.6	char	(char-ci>=? char1 char2 char3 …)	binding:char:char-ci>=?
+6.6	char	(char-alphabetic? char)	binding:char:char-alphabetic?
+6.6	char	(char-numeric? char)	binding:char:char-numeric?
+6.6	char	(char-whitespace? char)	binding:char:char-whitespace?
+6.6	char	(char-upper-case? letter)	binding:char:char-upper-case?
+6.6	char	(char-lower-case? letter)	binding:char:char-lower-case?
+6.6	char	(digit-value char)	binding:char:digit-value
+6.6	base	(char->integer char)	binding:base:char->integer
+6.6	base	(integer->char n)	binding:base:integer->char
+6.6	char	(char-upcase char)	binding:char:char-upcase
+6.6	char	(char-downcase char)	binding:char:char-downcase
+6.6	char	(char-foldcase char)	binding:char:char-foldcase
+6.7	base	(string? obj)	binding:base:string?
+6.7	base	(make-string k)	binding:base:make-string host:evaluator_optional_arguments
+6.7	base	(make-string k char)	binding:base:make-string host:evaluator_optional_arguments
+6.7	base	(string char …)	binding:base:string
+6.7	base	(string-length string)	binding:base:string-length
+6.7	base	(string-ref string k)	binding:base:string-ref
+6.7	base	(string-set! string k char)	binding:base:string-set!
+6.7	base	(string=? string1 string2 string3 …)	binding:base:string=?
+6.7	char	(string-ci=? string1 string2 string3 …)	binding:char:string-ci=?
+6.7	base	(string<? string1 string2 string3 …)	binding:base:string<?
+6.7	char	(string-ci<? string1 string2 string3 …)	binding:char:string-ci<?
+6.7	base	(string>? string1 string2 string3 …)	binding:base:string>?
+6.7	char	(string-ci>? string1 string2 string3 …)	binding:char:string-ci>?
+6.7	base	(string<=? string1 string2 string3 …)	binding:base:string<=?
+6.7	char	(string-ci<=? string1 string2 string3 …)	binding:char:string-ci<=?
+6.7	base	(string>=? string1 string2 string3 …)	binding:base:string>=?
+6.7	char	(string-ci>=? string1 string2 string3 …)	binding:char:string-ci>=?
+6.7	char	(string-upcase string)	binding:char:string-upcase
+6.7	char	(string-downcase string)	binding:char:string-downcase
+6.7	char	(string-foldcase string)	binding:char:string-foldcase
+6.7	base	(substring string start end)	binding:base:substring
+6.7	base	(string-append string …)	binding:base:string-append
+6.7	base	(string->list string)	binding:base:string->list host:evaluator_optional_arguments
+6.7	base	(string->list string start)	binding:base:string->list host:evaluator_optional_arguments
+6.7	base	(string->list string start end)	binding:base:string->list host:evaluator_optional_arguments
+6.7	base	(list->string list)	binding:base:list->string
+6.7	base	(string-copy string)	binding:base:string-copy host:evaluator_optional_arguments
+6.7	base	(string-copy string start)	binding:base:string-copy host:evaluator_optional_arguments
+6.7	base	(string-copy string start end)	binding:base:string-copy host:evaluator_optional_arguments
+6.7	base	(string-copy! to at from)	binding:base:string-copy! host:evaluator_optional_arguments
+6.7	base	(string-copy! to at from start)	binding:base:string-copy! host:evaluator_optional_arguments
+6.7	base	(string-copy! to at from start end)	binding:base:string-copy! host:evaluator_optional_arguments
+6.7	base	(string-fill! string fill)	binding:base:string-fill! host:evaluator_optional_arguments
+6.7	base	(string-fill! string fill start)	binding:base:string-fill! host:evaluator_optional_arguments
+6.7	base	(string-fill! string fill start end)	binding:base:string-fill! host:evaluator_optional_arguments
+6.8	base	(vector? obj)	binding:base:vector?
+6.8	base	(make-vector k)	binding:base:make-vector host:evaluator_optional_arguments
+6.8	base	(make-vector k fill)	binding:base:make-vector host:evaluator_optional_arguments
+6.8	base	(vector obj …)	binding:base:vector
+6.8	base	(vector-length vector)	binding:base:vector-length
+6.8	base	(vector-ref vector k)	binding:base:vector-ref
+6.8	base	(vector-set! vector k obj)	binding:base:vector-set!
+6.8	base	(vector->list vector)	binding:base:vector->list host:evaluator_optional_arguments
+6.8	base	(vector->list vector start)	binding:base:vector->list host:evaluator_optional_arguments
+6.8	base	(vector->list vector start end)	binding:base:vector->list host:evaluator_optional_arguments
+6.8	base	(list->vector list)	binding:base:list->vector
+6.8	base	(vector->string vector)	binding:base:vector->string host:evaluator_optional_arguments
+6.8	base	(vector->string vector start)	binding:base:vector->string host:evaluator_optional_arguments
+6.8	base	(vector->string vector start end)	binding:base:vector->string host:evaluator_optional_arguments
+6.8	base	(string->vector string)	binding:base:string->vector host:evaluator_optional_arguments
+6.8	base	(string->vector string start)	binding:base:string->vector host:evaluator_optional_arguments
+6.8	base	(string->vector string start end)	binding:base:string->vector host:evaluator_optional_arguments
+6.8	base	(vector-copy vector)	binding:base:vector-copy host:evaluator_optional_arguments
+6.8	base	(vector-copy vector start)	binding:base:vector-copy host:evaluator_optional_arguments
+6.8	base	(vector-copy vector start end)	binding:base:vector-copy host:evaluator_optional_arguments
+6.8	base	(vector-copy! to at from)	binding:base:vector-copy! host:evaluator_optional_arguments
+6.8	base	(vector-copy! to at from start)	binding:base:vector-copy! host:evaluator_optional_arguments
+6.8	base	(vector-copy! to at from start end)	binding:base:vector-copy! host:evaluator_optional_arguments
+6.8	base	(vector-append vector …)	binding:base:vector-append
+6.8	base	(vector-fill! vector fill)	binding:base:vector-fill! host:evaluator_optional_arguments
+6.8	base	(vector-fill! vector fill start)	binding:base:vector-fill! host:evaluator_optional_arguments
+6.8	base	(vector-fill! vector fill start end)	binding:base:vector-fill! host:evaluator_optional_arguments
+6.9	base	(bytevector? obj)	binding:base:bytevector?
+6.9	base	(make-bytevector k)	binding:base:make-bytevector host:evaluator_optional_arguments
+6.9	base	(make-bytevector k byte)	binding:base:make-bytevector host:evaluator_optional_arguments
+6.9	base	(bytevector byte …)	binding:base:bytevector
+6.9	base	(bytevector-length bytevector)	binding:base:bytevector-length
+6.9	base	(bytevector-u8-ref bytevector k)	binding:base:bytevector-u8-ref
+6.9	base	(bytevector-u8-set! bytevector k byte)	binding:base:bytevector-u8-set!
+6.9	base	(bytevector-copy bytevector)	binding:base:bytevector-copy host:evaluator_optional_arguments
+6.9	base	(bytevector-copy bytevector start)	binding:base:bytevector-copy host:evaluator_optional_arguments
+6.9	base	(bytevector-copy bytevector start end)	binding:base:bytevector-copy host:evaluator_optional_arguments
+6.9	base	(bytevector-copy! to at from)	binding:base:bytevector-copy! host:evaluator_optional_arguments
+6.9	base	(bytevector-copy! to at from start)	binding:base:bytevector-copy! host:evaluator_optional_arguments
+6.9	base	(bytevector-copy! to at from start end)	binding:base:bytevector-copy! host:evaluator_optional_arguments
+6.9	base	(bytevector-append bytevector …)	binding:base:bytevector-append
+6.9	base	(utf8->string bytevector)	binding:base:utf8->string host:evaluator_optional_arguments
+6.9	base	(utf8->string bytevector start)	binding:base:utf8->string host:evaluator_optional_arguments
+6.9	base	(utf8->string bytevector start end)	binding:base:utf8->string host:evaluator_optional_arguments
+6.9	base	(string->utf8 string)	binding:base:string->utf8 host:evaluator_optional_arguments
+6.9	base	(string->utf8 string start)	binding:base:string->utf8 host:evaluator_optional_arguments
+6.9	base	(string->utf8 string start end)	binding:base:string->utf8 host:evaluator_optional_arguments
+6.10	base	(procedure? obj)	binding:base:procedure?
+6.10	base	(apply proc arg1 … args)	binding:base:apply
+6.10	base	(map proc list1 list2 …)	binding:base:map
+6.10	base	(string-map proc string1 string2 …)	binding:base:string-map
+6.10	base	(vector-map proc vector1 vector2 …)	binding:base:vector-map
+6.10	base	(for-each proc list1 list2 …)	binding:base:for-each
+6.10	base	(string-for-each proc string1 string2 …)	binding:base:string-for-each
+6.10	base	(vector-for-each proc vector1 vector2 …)	binding:base:vector-for-each
+6.10	base	(call-with-current-continuation proc)	binding:base:call-with-current-continuation
+6.10	base	(call/cc proc)	binding:base:call/cc
+6.10	base	(values obj …)	binding:base:values
+6.10	base	(call-with-values producer consumer)	binding:base:call-with-values
+6.10	base	(dynamic-wind before thunk after)	binding:base:dynamic-wind
+6.11	base	(with-exception-handler handler thunk)	binding:base:with-exception-handler
+6.11	base	(raise obj)	binding:base:raise
+6.11	base	(raise-continuable obj)	binding:base:raise-continuable
+6.11	base	(error message obj …)	binding:base:error
+6.11	base	(error-object? obj)	binding:base:error-object?
+6.11	base	(error-object-message error-object)	binding:base:error-object-message
+6.11	base	(error-object-irritants error-object)	binding:base:error-object-irritants
+6.11	base	(read-error? obj)	binding:base:read-error?
+6.11	base	(file-error? obj)	binding:base:file-error?
+6.12	eval	(environment list1 …)	binding:eval:environment
+6.12	r5rs	(scheme-report-environment version)	binding:r5rs:scheme-report-environment
+6.12	r5rs	(null-environment version)	binding:r5rs:null-environment
+6.12	repl	(interaction-environment)	binding:repl:interaction-environment
+6.12	eval	(eval expr-or-def environment-specifier)	binding:eval:eval
+6.13.1	base	(call-with-port port proc)	binding:base:call-with-port
+6.13.1	file	(call-with-input-file string proc)	binding:file:call-with-input-file
+6.13.1	file	(call-with-output-file string proc)	binding:file:call-with-output-file
+6.13.1	base	(input-port? obj)	binding:base:input-port?
+6.13.1	base	(output-port? obj)	binding:base:output-port?
+6.13.1	base	(textual-port? obj)	binding:base:textual-port?
+6.13.1	base	(binary-port? obj)	binding:base:binary-port?
+6.13.1	base	(port? obj)	binding:base:port?
+6.13.1	base	(input-port-open? port)	binding:base:input-port-open?
+6.13.1	base	(output-port-open? port)	binding:base:output-port-open?
+6.13.1	base	(current-input-port)	binding:base:current-input-port
+6.13.1	base	(current-output-port)	binding:base:current-output-port
+6.13.1	base	(current-error-port)	binding:base:current-error-port
+6.13.1	file	(with-input-from-file string thunk)	binding:file:with-input-from-file
+6.13.1	file	(with-output-to-file string thunk)	binding:file:with-output-to-file
+6.13.1	file	(open-input-file string)	binding:file:open-input-file
+6.13.1	file	(open-binary-input-file string)	binding:file:open-binary-input-file
+6.13.1	file	(open-output-file string)	binding:file:open-output-file
+6.13.1	file	(open-binary-output-file string)	binding:file:open-binary-output-file
+6.13.1	base	(close-port port)	binding:base:close-port
+6.13.1	base	(close-input-port port)	binding:base:close-input-port
+6.13.1	base	(close-output-port port)	binding:base:close-output-port
+6.13.1	base	(open-input-string string)	binding:base:open-input-string
+6.13.1	base	(open-output-string)	binding:base:open-output-string
+6.13.1	base	(get-output-string port)	binding:base:get-output-string
+6.13.1	base	(open-input-bytevector bytevector)	binding:base:open-input-bytevector
+6.13.1	base	(open-output-bytevector)	binding:base:open-output-bytevector
+6.13.1	base	(get-output-bytevector port)	binding:base:get-output-bytevector
+6.13.2	read	(read)	binding:read:read host:evaluator_optional_arguments
+6.13.2	read	(read port)	binding:read:read host:evaluator_optional_arguments
+6.13.2	base	(read-char)	binding:base:read-char host:evaluator_optional_arguments
+6.13.2	base	(read-char port)	binding:base:read-char host:evaluator_optional_arguments
+6.13.2	base	(peek-char)	binding:base:peek-char host:evaluator_optional_arguments
+6.13.2	base	(peek-char port)	binding:base:peek-char host:evaluator_optional_arguments
+6.13.2	base	(read-line)	binding:base:read-line host:evaluator_optional_arguments
+6.13.2	base	(read-line port)	binding:base:read-line host:evaluator_optional_arguments
+6.13.2	base	(eof-object? obj)	binding:base:eof-object?
+6.13.2	base	(eof-object)	binding:base:eof-object
+6.13.2	base	(char-ready?)	binding:base:char-ready? host:evaluator_optional_arguments
+6.13.2	base	(char-ready? port)	binding:base:char-ready? host:evaluator_optional_arguments
+6.13.2	base	(read-string k)	binding:base:read-string host:evaluator_optional_arguments
+6.13.2	base	(read-string k port)	binding:base:read-string host:evaluator_optional_arguments
+6.13.2	base	(read-u8)	binding:base:read-u8 host:evaluator_optional_arguments
+6.13.2	base	(read-u8 port)	binding:base:read-u8 host:evaluator_optional_arguments
+6.13.2	base	(peek-u8)	binding:base:peek-u8 host:evaluator_optional_arguments
+6.13.2	base	(peek-u8 port)	binding:base:peek-u8 host:evaluator_optional_arguments
+6.13.2	base	(u8-ready?)	binding:base:u8-ready? host:evaluator_optional_arguments
+6.13.2	base	(u8-ready? port)	binding:base:u8-ready? host:evaluator_optional_arguments
+6.13.2	base	(read-bytevector k)	binding:base:read-bytevector host:evaluator_optional_arguments
+6.13.2	base	(read-bytevector k port)	binding:base:read-bytevector host:evaluator_optional_arguments
+6.13.2	base	(read-bytevector! bytevector)	binding:base:read-bytevector! host:evaluator_optional_arguments
+6.13.2	base	(read-bytevector! bytevector port)	binding:base:read-bytevector! host:evaluator_optional_arguments
+6.13.2	base	(read-bytevector! bytevector port start)	binding:base:read-bytevector! host:evaluator_optional_arguments
+6.13.2	base	(read-bytevector! bytevector port start end)	binding:base:read-bytevector! host:evaluator_optional_arguments
+6.13.3	write	(write obj)	binding:write:write host:evaluator_optional_arguments
+6.13.3	write	(write obj port)	binding:write:write host:evaluator_optional_arguments
+6.13.3	write	(write-shared obj)	binding:write:write-shared host:evaluator_optional_arguments
+6.13.3	write	(write-shared obj port)	binding:write:write-shared host:evaluator_optional_arguments
+6.13.3	write	(write-simple obj)	binding:write:write-simple host:evaluator_optional_arguments
+6.13.3	write	(write-simple obj port)	binding:write:write-simple host:evaluator_optional_arguments
+6.13.3	write	(display obj)	binding:write:display host:evaluator_optional_arguments
+6.13.3	write	(display obj port)	binding:write:display host:evaluator_optional_arguments
+6.13.3	base	(newline)	binding:base:newline host:evaluator_optional_arguments
+6.13.3	base	(newline port)	binding:base:newline host:evaluator_optional_arguments
+6.13.3	base	(write-char char)	binding:base:write-char host:evaluator_optional_arguments
+6.13.3	base	(write-char char port)	binding:base:write-char host:evaluator_optional_arguments
+6.13.3	base	(write-string string)	binding:base:write-string host:evaluator_optional_arguments
+6.13.3	base	(write-string string port)	binding:base:write-string host:evaluator_optional_arguments
+6.13.3	base	(write-string string port start)	binding:base:write-string host:evaluator_optional_arguments
+6.13.3	base	(write-string string port start end)	binding:base:write-string host:evaluator_optional_arguments
+6.13.3	base	(write-u8 byte)	binding:base:write-u8 host:evaluator_optional_arguments
+6.13.3	base	(write-u8 byte port)	binding:base:write-u8 host:evaluator_optional_arguments
+6.13.3	base	(write-bytevector bytevector)	binding:base:write-bytevector host:evaluator_optional_arguments
+6.13.3	base	(write-bytevector bytevector port)	binding:base:write-bytevector host:evaluator_optional_arguments
+6.13.3	base	(write-bytevector bytevector port start)	binding:base:write-bytevector host:evaluator_optional_arguments
+6.13.3	base	(write-bytevector bytevector port start end)	binding:base:write-bytevector host:evaluator_optional_arguments
+6.13.3	base	(flush-output-port)	binding:base:flush-output-port host:evaluator_optional_arguments
+6.13.3	base	(flush-output-port port)	binding:base:flush-output-port host:evaluator_optional_arguments
+6.14	load	(load filename)	binding:load:load load-default-env load-restricted
+6.14	load	(load filename environment-specifier)	binding:load:load load-default-env load-restricted
+6.14	file	(file-exists? filename)	binding:file:file-exists?
+6.14	file	(delete-file filename)	binding:file:delete-file
+6.14	process-context	(command-line)	binding:process-context:command-line
+6.14	process-context	(exit)	binding:process-context:exit host:evaluator_cli
+6.14	process-context	(exit obj)	binding:process-context:exit host:evaluator_cli
+6.14	process-context	(emergency-exit)	binding:process-context:emergency-exit host:evaluator_cli
+6.14	process-context	(emergency-exit obj)	binding:process-context:emergency-exit host:evaluator_cli
+6.14	process-context	(get-environment-variable name)	binding:process-context:get-environment-variable
+6.14	process-context	(get-environment-variables)	binding:process-context:get-environment-variables
+6.14	time	(current-second)	binding:time:current-second
+6.14	time	(current-jiffy)	binding:time:current-jiffy
+6.14	time	(jiffies-per-second)	binding:time:jiffies-per-second
+6.14	base	(features)	binding:base:features

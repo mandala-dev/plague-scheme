@@ -1,5 +1,7 @@
 #include "lexer.h"
-#include "runtime/types.h"
+#include "runtime/utf8.h"
+#include "runtime/unicode.h"
+#include "runtime/number_text.h"
 #include <errno.h>
 #include <ctype.h>
 #include <string.h>
@@ -7,6 +9,7 @@
 #include <math.h>
 
 void lexer_init(lexer_t *lex, const char *source) {
+    memset(lex, 0, sizeof(*lex));
     lex->source = source;
     lex->current = source;
     lex->start = source;
@@ -16,14 +19,57 @@ void lexer_init(lexer_t *lex, const char *source) {
     lex->start_column = 1;
 }
 
+void lexer_init_stream(lexer_t *lex, void *stream, int (*get_byte)(void *),
+                       int (*unget_byte)(void *, int), char *buffer, size_t capacity) {
+    buffer[0] = 0;
+    lexer_init(lex, buffer);
+    lex->stream = stream;
+    lex->get_byte = get_byte;
+    lex->unget_byte = unget_byte;
+    lex->buffer = buffer;
+    lex->capacity = capacity;
+}
+
+static char lookahead(lexer_t *lex, size_t offset) {
+    if (!lex->stream) return lex->current[offset];
+    size_t pos = (size_t)(lex->current - lex->source) + offset;
+    while (pos >= lex->buffered && !lex->eof && !lex->stream_error) {
+        int c = lex->get_byte(lex->stream);
+        if (c < 0) {
+            lex->eof = 1;
+            if (c != EOF) lex->stream_error = "Stream read failed";
+        } else if (lex->buffered == lex->capacity) {
+            lex->unget_byte(lex->stream, c);
+            lex->stream_error = "Datum exceeds reader size limit";
+        } else if (!c) {
+            lex->stream_error = "NUL in textual input";
+        } else {
+            lex->buffer[lex->buffered++] = (char)c;
+            lex->buffer[lex->buffered] = 0;
+        }
+    }
+    return pos < lex->buffered ? lex->buffer[pos] : 0;
+}
+
+int lexer_finish_stream(lexer_t *lex) {
+    size_t consumed = (size_t)(lex->current - lex->source);
+    while (lex->buffered > consumed) {
+        if (lex->unget_byte(lex->stream, (unsigned char)lex->buffer[--lex->buffered]) == EOF) {
+            lex->stream_error = "Cannot restore unread input";
+            break;
+        }
+    }
+    return !lex->stream_error;
+}
+
 static int is_at_end(lexer_t *lex) {
-    return *lex->current == '\0';
+    return lookahead(lex, 0) == '\0';
 }
 
 static char advance(lexer_t *lex) {
     char c = *lex->current++;
-    if (c == '\n') {
-        lex->line++;
+    if (c == '\r' || c == '\n') {
+        if (c == '\r' || lex->current - lex->source < 2 || lex->current[-2] != '\r') lex->line++;
         lex->column = 1;
     } else {
         lex->column++;
@@ -32,12 +78,12 @@ static char advance(lexer_t *lex) {
 }
 
 static char peek(lexer_t *lex) {
-    return *lex->current;
+    return lookahead(lex, 0);
 }
 
 static char peek_next(lexer_t *lex) {
     if (is_at_end(lex)) return '\0';
-    return lex->current[1];
+    return lookahead(lex, 1);
 }
 
 static int match(lexer_t *lex, char expected) {
@@ -59,7 +105,7 @@ static void skip_whitespace(lexer_t *lex) {
                 break;
             case ';':
                 // Line comment
-                while (peek(lex) != '\n' && !is_at_end(lex)) {
+                while (peek(lex) != '\n' && peek(lex) != '\r' && !is_at_end(lex)) {
                     advance(lex);
                 }
                 break;
@@ -72,6 +118,7 @@ static void skip_whitespace(lexer_t *lex) {
 static token_t make_token(lexer_t *lex, token_type_t type) {
     token_t tok;
     tok.type = type;
+    tok.fold_case = lex->fold_case;
     tok.start = lex->start;
     tok.length = (size_t)(lex->current - lex->start);
     tok.line = lex->start_line;
@@ -86,6 +133,7 @@ static token_t make_token(lexer_t *lex, token_type_t type) {
 static token_t error_token(lexer_t *lex, const char *message) {
     token_t tok;
     tok.type = TOK_ERROR;
+    tok.fold_case = lex->fold_case;
     tok.start = message;
     tok.length = strlen(message);
     tok.line = lex->start_line;
@@ -98,19 +146,20 @@ static token_t error_token(lexer_t *lex, const char *message) {
 }
 
 static int is_symbol_start(char c) {
-    if (isalpha(c)) return 1;
+    if ((unsigned char)c >= 0x80) return 1;
+    if (isalpha((unsigned char)c)) return 1;
     // R7RS extended alphabetic characters
     return c == '!' || c == '$' || c == '%' || c == '&' || c == '*' ||
            c == '/' || c == ':' || c == '<' || c == '=' || c == '>' ||
-           c == '?' || c == '^' || c == '_' || c == '~';
+           c == '?' || c == '@' || c == '^' || c == '_' || c == '~';
 }
 
 static int is_symbol_char(char c) {
-    return is_symbol_start(c) || isdigit(c) || c == '+' || c == '-' || c == '.' || c == '@';
+    return is_symbol_start(c) || isdigit((unsigned char)c) || c == '+' || c == '-' || c == '.' || c == '@';
 }
 
-static token_t scan_string(lexer_t *lex) {
-    while (peek(lex) != '"' && !is_at_end(lex)) {
+static token_t scan_delimited(lexer_t *lex, char delimiter) {
+    while (peek(lex) != delimiter && !is_at_end(lex)) {
         if (peek(lex) == '\\') {
             advance(lex);  // Skip backslash
             if (!is_at_end(lex)) {
@@ -122,335 +171,141 @@ static token_t scan_string(lexer_t *lex) {
     }
 
     if (is_at_end(lex)) {
-        return error_token(lex, "Unterminated string");
+        return error_token(lex, delimiter == '|' ? "Unterminated identifier" : "Unterminated string");
     }
 
     advance(lex);  // Closing quote
-    return make_token(lex, TOK_STRING);
+    return make_token(lex, delimiter == '|' ? TOK_BAR_SYMBOL : TOK_STRING);
+}
+
+static int delimiter(char c) {
+    return !c || isspace((unsigned char)c) || strchr("()[];\"|`',#", c) != NULL;
+}
+
+static int is_hex_digit(char c) { return hex_digit((unsigned char)c) >= 0; }
+
+static token_t parse_numeric_token(lexer_t *lex, token_t tok, int required) {
+    number_literal_t n;
+    if (!parse_number_text(tok.start, tok.length, 10, &n))
+        return required ? error_token(lex, "invalid or out-of-range numeric literal")
+                        : make_token(lex, TOK_SYMBOL);
+    tok.type = TOK_NUMBER;
+    if (n.rectangular || n.polar || n.real.wide)
+        tok.type = TOK_NUMBER_TEXT;
+    else if (!n.real.d) {
+        tok.is_float = 1;
+        tok.is_exact = 0;
+        tok.value.flonum = n.real.f;
+    } else if (n.real.d == 1)
+        tok.value.integer = n.real.n;
+    else {
+        tok.is_rational = 1;
+        tok.value.rational.numerator = n.real.n;
+        tok.value.rational.denominator = n.real.d;
+    }
+    return tok;
 }
 
 static token_t scan_number(lexer_t *lex) {
-    token_t tok;
-    const char *number_start = lex->start[0] == '#' ? lex->start + 2 : lex->start;
-
-    // Consume remaining digits
-    while (isdigit(peek(lex))) {
+    while (!delimiter(peek(lex)))
         advance(lex);
-    }
-
-    // Check for rational: n/d
-    if (peek(lex) == '/' && isdigit(peek_next(lex))) {
-        advance(lex);  // Consume '/'
-        while (isdigit(peek(lex))) {
-            advance(lex);
-        }
-        tok = make_token(lex, TOK_NUMBER);
-        tok.is_rational = 1;
-        tok.is_exact = 1;
-        // Parse numerator and denominator from the token text
-        char *slash = NULL;
-        errno = 0;
-        tok.value.rational.numerator = strtoll(number_start, &slash, 10);
-        tok.value.rational.denominator = strtoll(slash + 1, NULL, 10);
-        if (errno == ERANGE) return error_token(lex, "rational literal out of range");
-        return tok;
-    }
-
-    // Check for decimal point
-    if (peek(lex) == '.' && (isdigit(peek_next(lex)) || !is_symbol_char(peek_next(lex)))) {
-        advance(lex);  // Consume '.'
-        while (isdigit(peek(lex))) {
-            advance(lex);
-        }
-    }
-
-    // Check for exponent
-    if (peek(lex) == 'e' || peek(lex) == 'E') {
-        advance(lex);
-        if (peek(lex) == '+' || peek(lex) == '-') {
-            advance(lex);
-        }
-        while (isdigit(peek(lex))) {
-            advance(lex);
-        }
-    }
-
-    tok = make_token(lex, TOK_NUMBER);
-
-    // Parse the value
-    char *end;
-    // Check if it has a decimal point or exponent
-    const char *p = number_start;
-    int has_float = 0;
-    while (p < lex->current) {
-        if (*p == '.' || *p == 'e' || *p == 'E') {
-            has_float = 1;
-            break;
-        }
-        p++;
-    }
-
-    if (has_float) {
-        tok.is_float = 1;
-        tok.is_exact = 0;
-        tok.value.flonum = strtod(number_start, &end);
-        if (end != lex->current) return error_token(lex, "invalid decimal literal");
-        if (!isfinite(tok.value.flonum) && !(lex->start[0] == '#' &&
-            (lex->start[1] == 'e' || lex->start[1] == 'E'))) {
-            return error_token(lex, "inexact literal out of range");
-        }
-    } else {
-        tok.is_float = 0;
-        tok.is_exact = 1;
-        errno = 0;
-        tok.value.integer = strtoll(number_start, &end, 10);
-        if (end == number_start || end != lex->current) {
-            return error_token(lex, "invalid integer literal");
-        }
-        if (errno == ERANGE || tok.value.integer < SCM_FIXNUM_MIN ||
-            tok.value.integer > SCM_FIXNUM_MAX) {
-            return error_token(lex, "integer literal out of range");
-        }
-    }
-
-    return tok;
-}
-
-static int is_hex_digit(char c) {
-    return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
-}
-
-static token_t scan_number_radix(lexer_t *lex, int radix) {
-    token_t tok;
-    int64_t value = 0;
-    int sign = 1;
-
-    // Handle sign
-    if (peek(lex) == '-') {
-        sign = -1;
-        advance(lex);
-    } else if (peek(lex) == '+') {
-        advance(lex);
-    }
-
-    int64_t limit = sign < 0 ? -SCM_FIXNUM_MIN : SCM_FIXNUM_MAX;
-
-    // Parse digits
-    while (1) {
-        char c = peek(lex);
-        int digit = -1;
-        if (c >= '0' && c <= '9') digit = c - '0';
-        else if (c >= 'a' && c <= 'f') digit = c - 'a' + 10;
-        else if (c >= 'A' && c <= 'F') digit = c - 'A' + 10;
-        if (digit < 0 || digit >= radix) break;
-        if (value > (limit - digit) / radix) {
-            return error_token(lex, "integer literal out of range");
-        }
-        value = value * radix + digit;
-        advance(lex);
-    }
-
-    tok = make_token(lex, TOK_NUMBER);
-    tok.is_exact = 1;
-    tok.value.integer = sign * value;
-    return tok;
-}
-
-// Parse the decimal digits directly so #e does not round through a double.
-static token_t exact_decimal(lexer_t *lex, token_t tok) {
-    const char *digit = lex->start + 2;
-    int negative = *digit == '-';
-    if (*digit == '-' || *digit == '+') digit++;
-
-    const char *end = digit;
-    const char *significant_end = digit;
-    int64_t fractional_digits = 0;
-    int64_t trailing_zeroes = 0;
-    int after_point = 0;
-    while (end < lex->current && *end != 'e' && *end != 'E') {
-        if (*end == '.') {
-            after_point = 1;
-        } else {
-            fractional_digits += after_point;
-            if (*end == '0') {
-                trailing_zeroes++;
-            } else {
-                significant_end = end + 1;
-                trailing_zeroes = 0;
-            }
-        }
-        end++;
-    }
-
-    int64_t exponent = 0;
-    if (end < lex->current) {
-        char *exponent_end;
-        errno = 0;
-        exponent = strtoll(end + 1, &exponent_end, 10);
-        if (exponent_end == end + 1 || exponent_end != lex->current) {
-            return error_token(lex, "invalid exact decimal exponent");
-        }
-        if (errno == ERANGE) return error_token(lex, "exact decimal literal out of range");
-    }
-
-    int64_t numerator = 0;
-    for (; digit < significant_end; digit++) {
-        if (*digit == '.') continue;
-        int value = *digit - '0';
-        if (numerator > (INT64_MAX - value) / 10) {
-            return error_token(lex, "exact decimal literal out of range");
-        }
-        numerator = numerator * 10 + value;
-    }
-
-    int64_t denominator = 1;
-    if (numerator != 0) {
-        // A nonzero int64 significand cannot cancel an exponent this far out.
-        int64_t decimal_places = fractional_digits - trailing_zeroes;
-        if (exponent > decimal_places + 64 || exponent < decimal_places - 64) {
-            return error_token(lex, "exact decimal literal out of range");
-        }
-        exponent -= decimal_places;
-        while (exponent > 0) {
-            if (numerator > INT64_MAX / 10) {
-                return error_token(lex, "exact decimal literal out of range");
-            }
-            numerator *= 10;
-            exponent--;
-        }
-        int twos = (int)-exponent;
-        int fives = twos;
-        while (twos > 0 && numerator % 2 == 0) {
-            numerator /= 2;
-            twos--;
-        }
-        while (fives > 0 && numerator % 5 == 0) {
-            numerator /= 5;
-            fives--;
-        }
-        while (twos-- > 0) {
-            if (denominator > SCM_FIXNUM_MAX / 2) {
-                return error_token(lex, "exact decimal literal out of range");
-            }
-            denominator *= 2;
-        }
-        while (fives-- > 0) {
-            if (denominator > SCM_FIXNUM_MAX / 5) {
-                return error_token(lex, "exact decimal literal out of range");
-            }
-            denominator *= 5;
-        }
-    }
-
-    if (numerator > (negative ? -SCM_FIXNUM_MIN : SCM_FIXNUM_MAX)) {
-        return error_token(lex, "exact decimal literal out of range");
-    }
-    tok.is_float = 0;
-    tok.is_rational = 1;
-    tok.value.rational.numerator = negative ? -numerator : numerator;
-    tok.value.rational.denominator = denominator;
-    return tok;
+    return parse_numeric_token(lex, make_token(lex, TOK_NUMBER), 1);
 }
 
 static token_t scan_symbol(lexer_t *lex) {
-    while (is_symbol_char(peek(lex))) {
-        advance(lex);
+    while (is_symbol_char(peek(lex))) advance(lex);
+    for (const char *p = lex->start; p < lex->current;) {
+        uint32_t cp;
+        unsigned n = utf8_decode(p, (size_t)(lex->current - p), &cp);
+        if (!n) return error_token(lex, "Invalid UTF-8 identifier");
+        if (cp >= 128 && !(unicode_properties(cp) & (p == lex->start ? U_ID_INITIAL : U_ID_SUBSEQUENT)))
+            return error_token(lex, "Invalid identifier character");
+        p += n;
     }
     return make_token(lex, TOK_SYMBOL);
 }
 
+static token_t prefixed_number(lexer_t *lex, char prefix) {
+    (void)prefix;
+    if (peek(lex) == '#') {
+        advance(lex);
+        if (!is_at_end(lex)) advance(lex);
+    }
+    return scan_number(lex);
+}
+
 static token_t scan_hash(lexer_t *lex) {
+    if (is_at_end(lex)) return error_token(lex, "Unterminated # prefix");
     char c = advance(lex);
 
+    if (isdigit((unsigned char)c)) {
+        while (isdigit((unsigned char)peek(lex))) advance(lex);
+        if (match(lex, '=')) return make_token(lex, TOK_LABEL);
+        if (match(lex, '#')) return make_token(lex, TOK_REFERENCE);
+        return error_token(lex, "Expected = or # after datum label");
+    }
     switch (c) {
-        case 't':
-        case 'T': {
-            // #t or #true
-            if (peek(lex) == 'r' || peek(lex) == 'R') {
-                // Could be #true
-                const char *pos = lex->current;
-                (void)pos;
-                if (match(lex, 'r') && match(lex, 'u') && match(lex, 'e')) {
-                    // It's #true
+        case ';': return make_token(lex, TOK_DATUM_COMMENT);
+        case 't': case 'T': case 'f': case 'F': {
+            int truth = tolower((unsigned char)c) == 't';
+            if (!delimiter(peek(lex))) {
+                const char *suffix = truth ? "rue" : "alse";
+                while (*suffix && tolower((unsigned char)peek(lex)) == *suffix) {
+                    advance(lex); suffix++;
                 }
+                if (*suffix || !delimiter(peek(lex))) return error_token(lex, "Invalid boolean");
             }
             token_t tok = make_token(lex, TOK_BOOLEAN);
-            tok.value.boolean = 1;
+            tok.value.boolean = truth;
             return tok;
         }
-        case 'f':
-        case 'F': {
-            // #f or #false
-            if (peek(lex) == 'a' || peek(lex) == 'A') {
-                // Could be #false
-                if (match(lex, 'a') && match(lex, 'l') && match(lex, 's') && match(lex, 'e')) {
-                    // It's #false
-                }
-            }
-            token_t tok = make_token(lex, TOK_BOOLEAN);
-            tok.value.boolean = 0;
-            return tok;
-        }
-        case 'b':
-        case 'B': {
-            // Binary number #b1010
-            return scan_number_radix(lex, 2);
-        }
-        case 'o':
-        case 'O': {
-            // Octal number #o777
-            return scan_number_radix(lex, 8);
-        }
-        case 'd':
-        case 'D': {
-            // Decimal number #d123 (explicit)
-            return scan_number_radix(lex, 10);
-        }
-        case 'x':
-        case 'X': {
-            // Hexadecimal number #xDEADBEEF
-            return scan_number_radix(lex, 16);
-        }
-        case 'e':
-        case 'E': {
-            // Exact number prefix #e
-            if (peek(lex) == '+' || peek(lex) == '-') advance(lex);
-            token_t tok = scan_number(lex);
-            tok.is_exact = 1;
-            if (tok.is_float) return exact_decimal(lex, tok);
-            return tok;
-        }
-        case 'i':
-        case 'I': {
-            // Inexact number prefix #i
-            if (peek(lex) == '+' || peek(lex) == '-') advance(lex);
-            token_t tok = scan_number(lex);
-            tok.is_exact = 0;
-            // If it was parsed as integer or rational, convert to float
-            if (!tok.is_float) {
-                if (tok.is_rational) {
-                    tok.value.flonum = (double)tok.value.rational.numerator / (double)tok.value.rational.denominator;
-                } else {
-                    tok.value.flonum = (double)tok.value.integer;
-                }
-                tok.is_float = 1;
-                tok.is_rational = 0;
-            }
-            return tok;
-        }
+        case 'b': case 'B': case 'o': case 'O': case 'd': case 'D': case 'x': case 'X':
+        case 'e': case 'E': case 'i': case 'I':
+            return prefixed_number(lex, c);
         case '\\': {
             // Character literal
             if (is_at_end(lex)) {
                 return error_token(lex, "Unterminated character literal");
             }
 
+            if ((unsigned char)peek(lex) >= 0x80) {
+                size_t len = 0;
+                unsigned first = (unsigned char)peek(lex);
+                size_t width = first < 0xe0 ? 2 : first < 0xf0 ? 3 : 4;
+                while (len < width && lookahead(lex, len)) len++;
+                uint32_t scalar;
+                unsigned n = utf8_decode(lex->current, len, &scalar);
+                if (!n) return error_token(lex, "Invalid UTF-8 character");
+                while (n--) advance(lex);
+                if (!delimiter(peek(lex))) return error_token(lex, "Invalid character delimiter");
+                token_t tok = make_token(lex, TOK_CHAR);
+                tok.value.character = scalar;
+                return tok;
+            }
+            if ((peek(lex) == 'x' || (lex->fold_case && peek(lex) == 'X')) && is_hex_digit(peek_next(lex))) {
+                advance(lex);
+                const char *digits = lex->current;
+                while (is_symbol_char(peek(lex))) advance(lex);
+                token_t tok = make_token(lex, TOK_CHAR);
+                if (!read_hex_scalar(&digits, lex->current, &tok.value.character) || digits != lex->current)
+                    return error_token(lex, "Invalid hexadecimal character");
+                return tok;
+            }
             // Named characters
-            if (isalpha(peek(lex))) {
+            if (isalpha((unsigned char)peek(lex))) {
                 const char *name_start = lex->current;
-                while (isalpha(peek(lex))) {
+                while (isalpha((unsigned char)peek(lex))) {
                     advance(lex);
                 }
                 size_t name_len = (size_t)(lex->current - name_start);
+                if (!delimiter(peek(lex))) return error_token(lex, "Invalid character delimiter");
+                char folded[10];
+                if (lex->fold_case && name_len > 1 && name_len < sizeof(folded)) {
+                    for (size_t i = 0; i < name_len; i++)
+                        folded[i] = (char)tolower((unsigned char)name_start[i]);
+                    folded[name_len] = 0;
+                    name_start = folded;
+                }
 
                 token_t tok = make_token(lex, TOK_CHAR);
 
@@ -501,11 +356,31 @@ static token_t scan_hash(lexer_t *lex) {
 }
 
 token_t lexer_next(lexer_t *lex) {
-    skip_whitespace(lex);
-
-    lex->start = lex->current;
-    lex->start_line = lex->line;
-    lex->start_column = lex->column;
+    for (;;) {
+        skip_whitespace(lex);
+        lex->start = lex->current;
+        lex->start_line = lex->line;
+        lex->start_column = lex->column;
+        if (peek(lex) == '#' && peek_next(lex) == '!') {
+            advance(lex); advance(lex);
+            const char *word = lex->current;
+            while (is_symbol_char(peek(lex))) advance(lex);
+            size_t n = (size_t)(lex->current - word);
+            if (n == 9 && !memcmp(word, "fold-case", 9)) lex->fold_case = 1;
+            else if (n == 12 && !memcmp(word, "no-fold-case", 12)) lex->fold_case = 0;
+            else return error_token(lex, "Unknown reader directive");
+            continue;
+        }
+        if (peek(lex) != '#' || peek_next(lex) != '|') break;
+        advance(lex); advance(lex);
+        size_t depth = 1;
+        while (depth) {
+            if (is_at_end(lex)) return error_token(lex, "Unterminated block comment");
+            char c = advance(lex);
+            if (c == '#' && match(lex, '|')) depth++;
+            else if (c == '|' && match(lex, '#')) depth--;
+        }
+    }
 
     if (is_at_end(lex)) {
         return make_token(lex, TOK_EOF);
@@ -519,12 +394,8 @@ token_t lexer_next(lexer_t *lex) {
         case '[': return make_token(lex, TOK_LBRACKET);
         case ']': return make_token(lex, TOK_RBRACKET);
         case '.':
-            // Check for ellipsis (...)
-            if (peek(lex) == '.' && peek_next(lex) == '.') {
-                advance(lex);  // Consume second dot
-                advance(lex);  // Consume third dot
-                return make_token(lex, TOK_SYMBOL);
-            }
+            if (isdigit((unsigned char)peek(lex))) return scan_number(lex);
+            if (is_symbol_char(peek(lex))) return scan_symbol(lex);
             return make_token(lex, TOK_DOT);
         case '\'': return make_token(lex, TOK_QUOTE);
         case '`': return make_token(lex, TOK_QUASIQUOTE);
@@ -534,19 +405,24 @@ token_t lexer_next(lexer_t *lex) {
             }
             return make_token(lex, TOK_UNQUOTE);
         case '"':
-            return scan_string(lex);
+        case '|':
+            return scan_delimited(lex, c);
         case '#':
             return scan_hash(lex);
         case '+':
         case '-':
             // Could be number or symbol
-            if (isdigit(peek(lex))) {
+            if (isdigit((unsigned char)peek(lex)) || (peek(lex) == '.' && isdigit((unsigned char)peek_next(lex)))) {
                 return scan_number(lex);
+            }
+            if (peek(lex) && strchr("iInN", peek(lex))) {
+                token_t token=scan_symbol(lex);
+                return token.type==TOK_SYMBOL ? parse_numeric_token(lex,token,0) : token;
             }
             // Fall through to symbol
             return scan_symbol(lex);
         default:
-            if (isdigit(c)) {
+            if (isdigit((unsigned char)c)) {
                 return scan_number(lex);
             }
             if (is_symbol_start(c)) {
@@ -562,6 +438,7 @@ token_t lexer_peek(lexer_t *lex) {
     const char *saved_start = lex->start;
     int saved_line = lex->line;
     int saved_column = lex->column;
+    int saved_fold = lex->fold_case;
     int saved_start_line = lex->start_line;
     int saved_start_column = lex->start_column;
 
@@ -572,6 +449,7 @@ token_t lexer_peek(lexer_t *lex) {
     lex->start = saved_start;
     lex->line = saved_line;
     lex->column = saved_column;
+    lex->fold_case = saved_fold;
     lex->start_line = saved_start_line;
     lex->start_column = saved_start_column;
 
@@ -591,8 +469,13 @@ const char *token_type_name(token_type_t type) {
         case TOK_UNQUOTE: return "UNQUOTE";
         case TOK_UNQUOTE_SPLICING: return "UNQUOTE_SPLICING";
         case TOK_SYMBOL: return "SYMBOL";
+        case TOK_NUMBER_TEXT: return "NUMBER";
         case TOK_NUMBER: return "NUMBER";
         case TOK_STRING: return "STRING";
+        case TOK_BAR_SYMBOL: return "BAR_SYMBOL";
+        case TOK_LABEL: return "LABEL";
+        case TOK_REFERENCE: return "REFERENCE";
+        case TOK_DATUM_COMMENT: return "DATUM_COMMENT";
         case TOK_BOOLEAN: return "BOOLEAN";
         case TOK_CHAR: return "CHAR";
         case TOK_VECTOR_START: return "VECTOR_START";

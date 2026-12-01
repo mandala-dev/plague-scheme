@@ -1,0 +1,174 @@
+case	status	diagnostic
+reader-radix	PASS
+reader-datum-comment	PASS
+reader-block-comment	PASS
+reader-bar-symbol	PASS
+reader-dotted	PASS
+reader-sharing	PASS
+reader-cycle	PASS
+false-only	FAIL	2:6: Unbound variable: and
+lexical-shadow	PASS
+shared-location	FAIL	2:62: Unbound variable: set!
+let-parallel	PASS
+let-star	PASS
+internal-definitions	FAIL	2:13: Unbound variable: g
+rest-arguments	FAIL	2:14: Unbound variable: xs
+primitive-as-value	PASS
+apply-rest	PASS
+short-circuit	FAIL	2:19: Unbound variable: or
+cond-arrow	FAIL	2:9: Unbound variable: cond
+case-arrow	FAIL	2:9: Unbound variable: case
+quasiquote	FAIL	2:13: Unbound variable: quasiquote
+do-loop	FAIL	2:9: Unbound variable: do
+tail-mutual	FAIL	invoke: not a procedure
+macro-hygiene	PASS
+macro-ellipsis	PASS
+values-zero	FAIL	2:47: Unbound variable: xs
+values-bind	FAIL	2:6: Unbound variable: let-values
+values-sequential	FAIL	2:6: Unbound variable: let*-values
+continuation-reentry	FAIL	2:34: call/cc can only be used inside a lambda
+wind-exit	FAIL	2:22: call/cc can only be used inside a lambda
+parameter-restoration	FAIL	2:15: Unbound variable: make-parameter
+guard-object	FAIL	2:11: Unbound variable: guard
+continuable	PASS
+division-sign	FAIL	2:6: Unbound variable: let-values
+ties-even	FAIL	2:6: Unbound variable: and
+integer-sqrt	FAIL	2:6: Unbound variable: let-values
+rational-reduction	PASS
+number-roundtrip	PASS
+complex-components	FAIL	2:40: Unbound variable: and
+inexact-transcendental	PASS
+pair-mutation	PASS
+cyclic-equality	PASS
+vector-overlap	PASS
+bytevector-overlap	PASS
+string-copy	PASS
+utf8-roundtrip	PASS
+char-fold	PASS
+cxr-composition	PASS
+record-fields	FAIL	2:14: Unbound variable: define-record-type
+case-lambda	FAIL	2:15: Unbound variable: case-lambda
+lazy-memoization	FAIL	2:22: Unbound variable: delay
+read-eof	FAIL	2:43: Unbound variable: and
+write-roundtrip	PASS
+binary-port	PASS
+eval-environment	FAIL	2:9: Unbound variable: eval
+jiffy-units	FAIL	2:6: Unbound variable: and
+feature-selection	PASS
+macro-vector-pattern	PASS
+macro-flatten	PASS
+macro-custom-ellipsis	PASS
+reader-vector-cycle	PASS
+reader-exact-byte	PASS
+port-fold-directives	PASS
+guard-reraise	FAIL	2:47: Unbound variable: e
+map-many	PASS
+primitive-shadow	PASS
+continuation-operand	FAIL	2:47: call/cc can only be used inside a lambda
+values-dotted	FAIL	2:14: Unbound variable: define-values
+values-first-class	PASS
+primitive-tail	PASS
+division-modes	PASS
+division-inexact	PASS
+integer-root-remainder	PASS
+radix-rational	PASS
+decimal-roundtrip	PASS
+complex-external	PASS
+complex-transcendental	PASS
+exactness-equality	PASS
+number-read-write	PASS
+string-scalar-index	PASS
+string-width-mutation	PASS
+string-overlap	PASS
+string-slice-fill	PASS
+utf8-slice-units	PASS
+unicode-fold	PASS
+unicode-properties	PASS
+vector-string-conversion	PASS
+empty-slices	PASS
+aggregate-append	PASS
+cycle-difference	PASS
+symbol-identity	PASS
+record-generativity	FAIL	2:20: Unbound variable: b-ref
+promise-recursive	FAIL	2:31: Unbound variable: delay
+promise-chain	FAIL	2:17: Unbound variable: delay-force
+promise-alias	FAIL	2:22: Unbound variable: delay
+aggregate-map	FAIL	2:20: Unbound variable: vector-map
+numeric-features	PASS
+rational-components	PASS
+list-copy-improper	PASS
+write-string-range	PASS
+association-comparator	PASS
+environment-rename	FAIL	2:9: Unbound variable: eval
+environment-isolation	FAIL	2:17: Unbound variable: environment
+environment-immutable	FAIL	2:17: Unbound variable: environment
+environment-local-definition	FAIL	2:9: Unbound variable: eval
+environment-values	FAIL	2:31: Unbound variable: environment
+environment-continuation	FAIL	2:17: Unbound variable: environment
+interaction-mutable	FAIL	2:15: Unbound variable: interaction-environment
+report-environments	FAIL	2:15: Unbound variable: null-environment
+library-availability	PASS
+derived-hygiene	FAIL	2:40: Unbound variable: when
+named-let-initializers	FAIL	2:36: Unbound variable: i
+case-lambda-rest	FAIL	2:15: Unbound variable: case-lambda
+quasiquote-nested	FAIL	2:27: Unbound variable: quasiquote
+quasiquote-vector	FAIL	2:14: Unbound variable: quasiquote
+do-default-step	FAIL	2:22: Unbound variable: do
+parameterized-current-ports	FAIL	2:63: Unbound variable: parameterize
+call-with-port-values	FAIL	2:38: Unbound variable: and
+port-escape	FAIL	2:37: call/cc can only be used inside a lambda
+binary-slices	FAIL	2:174: Unbound variable: and
+empty-port-reads	FAIL	2:74: Unbound variable: and
+text-port-lines	FAIL	2:51: Unbound variable: and
+text-port-unicode	FAIL	2:55: Unbound variable: and
+port-kind-errors	FAIL	2:6: Unbound variable: and
+file-roundtrip	FAIL	2:175: Unbound variable: call-with-port
+redirect-files	FAIL	2:64: Unbound variable: with-output-to-file
+load-default-env	FAIL	2:32: Unbound variable: call-with-output-file
+load-restricted	FAIL	2:37: Unbound variable: call-with-output-file
+read-condition	FAIL	2:6: Unbound variable: guard
+file-condition	FAIL	2:6: Unbound variable: guard
+time-types	FAIL	2:33: Unbound variable: and
+display-compound	PASS
+eval-shared-datum	FAIL	2:40: Unbound variable: eval
+eval-shared-expression	FAIL	2:37: Unbound variable: eval
+sqrt-branch	PASS
+eval-shared-operands	FAIL	2:39: Unbound variable: eval
+internal-definition-location	FAIL	2:57: Unbound variable: and
+dynamic-body-definitions	FAIL	2:22: Unbound variable: make-parameter
+internal-definition-literal	FAIL	main.c:12:5: use of undeclared identifier '_g_result'
+internal-spliced-values	FAIL	2:127: Unbound variable: define-values
+internal-generated-definitions	FAIL	2:28: Unbound variable: define-syntax
+internal-record-literal	FAIL	2:158: Unbound variable: define-record-type
+internal-initializer-order	FAIL	2:109: Unbound variable: define-values
+internal-syntax-shadow	FAIL	2:45: Unbound variable: define-syntax
+introduced-unbound-literal	FAIL	2:164: Unbound variable: and
+at-initial	PASS
+quoted-char-literal	FAIL	2:6: Unbound variable: and
+identifier-escapes	PASS
+lexical-characters	FAIL	2:89: Unbound variable: and
+named-characters	PASS
+string-continuation	PASS
+lexical-radices	FAIL	2:6: Unbound variable: and
+lexical-peculiar	PASS
+bytevector-pattern	PASS
+letrec-star-order	FAIL	2:23: Unbound variable: letrec*
+cherokee-fold	FAIL	2:6: Unbound variable: and
+lowercase-final-sigma	FAIL	2:6: Unbound variable: and
+evaluation-order	FAIL	2:103: Unbound variable: and
+type-disjointness	FAIL	2:173: Unbound variable: xs
+procedure-fresh-locations	FAIL	2:44: Unbound variable: set!
+numeric-equivalence	FAIL	2:6: Unbound variable: and
+exact-closure-profile	FAIL	2:6: Unbound variable: and
+feature-grammar	PASS
+let-syntax-empty-definition-group	PASS
+case-lambda-dispatch	FAIL	2:15: Unbound variable: case-lambda
+escaped-unicode-symbol	PASS
+real-zero-imag-profile	FAIL	2:6: Unbound variable: and
+reader-escapes	PASS
+imaginary-specials	FAIL	2:6: Unbound variable: and
+read-write-shapes	PASS
+macro-numeric-datum	FAIL	program.exe exited 1: failed macro-numeric-datum
+nul-identifier	FAIL	2:39: Unbound variable: and
+r5rs-macro-auxiliaries	FAIL	2:15: Unbound variable: environment
+quasiquote-prefixes	FAIL	2:38: Unbound variable: quasiquote

@@ -1,5 +1,7 @@
 #include "types.h"
 #include "session.h"
+#include "utf8.h"
+#include "unicode.h"
 #include <stdarg.h>
 #include <stdlib.h>
 #include <string.h>
@@ -39,6 +41,11 @@ static scm_runtime_session_t *active_session;
 static scm_error_boundary_t *active_error;
 static scm_control_t default_control;
 
+const scm_host_services_t *scm_services(void) {
+    static const scm_host_services_t defaults = {0};
+    return active_session ? &active_session->services : &defaults;
+}
+
 scm_control_t *scm_control(void) {
     return active_session ? &active_session->control : &default_control;
 }
@@ -55,10 +62,22 @@ void scm_runtime_leave(void) {
     active_error = active_error->previous;
 }
 
+scm_val scm_unhandled_condition(scm_val object, const char *message) {
+    if (active_error) {
+        *active_error->has_condition = 1;
+        *active_error->condition = object;
+        snprintf(active_error->message, active_error->message_size, "%s", message);
+        longjmp(active_error->jump, 1);
+    }
+    scm_runtime_error("%s\n", message);
+}
+
 void scm_runtime_error(const char *format, ...) {
     va_list args;
     va_start(args, format);
     if (active_error) {
+        *active_error->has_condition = 0;
+        *active_error->condition = SCM_VOID;
         vsnprintf(active_error->message, active_error->message_size, format, args);
         va_end(args);
         longjmp(active_error->jump, 1);
@@ -134,16 +153,22 @@ void scm_mark_value(scm_marker_t *marker, scm_val value) {
     if (scm_is_ptr(value)) scm_mark_pointer(marker, scm_to_ptr(value));
 }
 
+void scm_mark_control(scm_marker_t *marker, const scm_control_t *control) {
+    scm_mark_value(marker, control->identity);
+    if (control->escaping) {
+        scm_mark_value(marker, control->escape_value);
+        scm_mark_value(marker, control->escape_target);
+    }
+    for (int i = 0; i < control->handler_count; i++) scm_mark_value(marker, control->handlers[i]);
+}
+
 void scm_runtime_collect(scm_runtime_session_t *session, scm_trace_fn roots, void *context) {
     scm_marker_t marker = {0};
     roots(&marker, context);
-    scm_control_t *control = &session->control;
-    scm_mark_value(&marker, control->identity);
-    if (control->escaping) {
-        scm_mark_value(&marker, control->escape_value);
-        scm_mark_value(&marker, control->escape_target);
-    }
-    for (int i = 0; i < control->handler_count; i++) scm_mark_value(&marker, control->handlers[i]);
+    scm_mark_value(&marker, session->input_port);
+    scm_mark_value(&marker, session->output_port);
+    scm_mark_value(&marker, session->error_port);
+    scm_mark_control(&marker, &session->control);
     while (marker.pending) {
         scm_allocation_t *object = marker.pending;
         marker.pending = object->pending;
@@ -206,6 +231,9 @@ static void trace_values(scm_marker_t *marker, const scm_val *values, size_t cou
 
 static void trace_object(scm_marker_t *marker, void *object) {
     switch (((scm_header_t *)object)->type) {
+        case SCM_TYPE_PORT:
+            scm_mark_pointer(marker, ((scm_port_t *)object)->storage);
+            break;
         case SCM_TYPE_PAIR: {
             scm_pair_t *p = object;
             scm_mark_value(marker, p->car);
@@ -498,14 +526,30 @@ void scm_set_cdr(scm_val v, scm_val val) {
 }
 
 // String
-scm_val scm_make_string(const char *s, size_t len) {
-    scm_string_t *str = scm_alloc(sizeof(scm_string_t) + len + 1);
-    str->header.type = SCM_TYPE_STRING;
-    str->header.size = sizeof(scm_string_t) + len + 1;
-    str->length = len;
-    memcpy(str->data, s, len);
-    str->data[len] = '\0';
+scm_val scm_string_buffer(size_t characters) {
+    if (characters > (UINT32_MAX - sizeof(scm_string_t) - 1) / 4) scm_runtime_error("string too large");
+    size_t bytes = sizeof(scm_string_t) + 4 * characters + 1;
+    scm_string_t *str = scm_alloc(bytes);
+    str->header = (scm_header_t){.type = SCM_TYPE_STRING, .size = (uint32_t)bytes};
+    str->length = 0;
+    str->data[0] = 0;
     return scm_from_ptr(str);
+}
+
+scm_val scm_make_string(const char *s, size_t len) {
+    size_t count = 0;
+    for (size_t i = 0; i < len; count++) {
+        uint32_t cp;
+        unsigned width = utf8_decode(s + i, len - i, &cp);
+        if (!width) scm_runtime_error("invalid UTF-8 string");
+        i += width;
+    }
+    scm_val value = scm_string_buffer(count);
+    scm_string_t *str = scm_to_ptr(value);
+    if (len) memcpy(str->data, s, len);
+    str->data[len] = 0;
+    str->length = len;
+    return value;
 }
 
 // Symbol interning
@@ -557,8 +601,67 @@ scm_val scm_make_flonum(double d) {
     return scm_from_ptr(f);
 }
 
+typedef struct {
+    uint32_t first, last;
+    int32_t delta[3];
+    unsigned flags;
+    int digit_zero;
+} unicode_range_t;
+typedef struct {
+    uint32_t cp;
+    unicode_case_t mode;
+    unsigned count;
+    uint32_t mapped[3];
+} unicode_expansion_t;
+#include "unicode_tables.inc"
+
+static const unicode_range_t *find_range(uint32_t cp) {
+    size_t lo = 0, hi = sizeof(unicode_ranges) / sizeof(*unicode_ranges);
+    while (lo < hi) {
+        size_t mid = lo + (hi - lo) / 2;
+        const unicode_range_t *r = &unicode_ranges[mid];
+        if (cp < r->first)
+            hi = mid;
+        else if (cp > r->last)
+            lo = mid + 1;
+        else
+            return r;
+    }
+    return NULL;
+}
+unsigned unicode_properties(uint32_t cp) {
+    const unicode_range_t *r = find_range(cp);
+    return r ? r->flags : 0;
+}
+int unicode_digit_value(uint32_t cp) {
+    const unicode_range_t *r = find_range(cp);
+    return r && r->digit_zero >= 0 ? (int)cp - r->digit_zero : -1;
+}
+uint32_t unicode_simple_case(uint32_t cp, unicode_case_t mode) {
+    const unicode_range_t *r = find_range(cp);
+    return r ? (uint32_t)((int32_t)cp + r->delta[mode]) : cp;
+}
+unsigned unicode_full_case(uint32_t cp, unicode_case_t mode, uint32_t out[3]) {
+    size_t lo = 0, hi = sizeof(unicode_expansions) / sizeof(*unicode_expansions);
+    while (lo < hi) {
+        size_t mid = lo + (hi - lo) / 2;
+        const unicode_expansion_t *e = &unicode_expansions[mid];
+        if (cp < e->cp || (cp == e->cp && mode < e->mode))
+            hi = mid;
+        else if (cp > e->cp || mode != e->mode)
+            lo = mid + 1;
+        else {
+            memcpy(out, e->mapped, e->count * sizeof(*out));
+            return e->count;
+        }
+    }
+    out[0] = unicode_simple_case(cp, mode);
+    return 1;
+}
+
 // Character
 scm_val scm_make_char(uint32_t c) {
+    if (!unicode_scalar(c)) scm_runtime_error("invalid Unicode scalar");
     scm_char_t *ch = scm_alloc(sizeof(scm_char_t));
     ch->header.type = SCM_TYPE_CHAR;
     ch->header.size = sizeof(scm_char_t);
@@ -568,6 +671,7 @@ scm_val scm_make_char(uint32_t c) {
 
 // Vector
 scm_val scm_make_vector(size_t len, scm_val fill) {
+    if (len > (UINT32_MAX - sizeof(scm_vector_t)) / sizeof(scm_val)) scm_runtime_error("vector too large");
     scm_vector_t *vec = scm_session_object(sizeof(scm_vector_t) + len * sizeof(scm_val), trace_object, NULL);
     vec->header.type = SCM_TYPE_VECTOR;
     vec->header.size = sizeof(scm_vector_t) + len * sizeof(scm_val);
@@ -579,6 +683,7 @@ scm_val scm_make_vector(size_t len, scm_val fill) {
 }
 
 scm_val scm_make_bytevector(size_t len, uint8_t fill) {
+    if (len > UINT32_MAX - sizeof(scm_bytevector_t)) scm_runtime_error("bytevector too large");
     scm_bytevector_t *bv = scm_alloc(sizeof(scm_bytevector_t) + len);
     bv->header.type = SCM_TYPE_BYTEVEC;
     bv->header.size = sizeof(scm_bytevector_t) + len;
@@ -592,9 +697,26 @@ scm_val scm_stdin_port = SCM_VOID;
 scm_val scm_stdout_port = SCM_VOID;
 scm_val scm_stderr_port = SCM_VOID;
 
+scm_val scm_current_input_port(void) {
+    return active_session ? active_session->input_port : scm_stdin_port;
+}
+
+scm_val scm_current_output_port(void) {
+    return active_session ? active_session->output_port : scm_stdout_port;
+}
+
+scm_val scm_current_error_port(void) {
+    return active_session ? active_session->error_port : scm_stderr_port;
+}
+
+static void dispose_port(void *data) {
+    scm_port_t *p = data;
+    if (p->file && !p->closed && !(p->flags & SCM_PORT_BORROWED)) fclose(p->file);
+}
+
 scm_val scm_make_port(FILE *file, uint8_t flags, const char *name) {
     size_t length = name ? strlen(name) + 1 : 0;
-    scm_port_t *port = scm_alloc(sizeof(*port) + length);
+    scm_port_t *port = scm_session_object(sizeof(*port) + length, trace_object, dispose_port);
     port->header.type = SCM_TYPE_PORT;
     port->header.size = sizeof(scm_port_t);
     port->file = file;
@@ -613,6 +735,15 @@ static uint64_t magnitude64(int64_t n) {
     return n < 0 ? 0 - (uint64_t)n : (uint64_t)n;
 }
 
+scm_val scm_pack_magnitude(int integer, int64_t coefficient, const uint32_t *limbs, size_t count) {
+    size_t size = sizeof(scm_big_t) + count * sizeof(*limbs);
+    scm_big_t *object = scm_session_object(size, NULL, NULL);
+    object->header = (scm_header_t){.type = integer ? SCM_TYPE_BIGNUM : SCM_TYPE_WIDE_RATIO, .size = size};
+    object->coefficient = coefficient;
+    memcpy(object->limb, limbs, count * sizeof(*limbs));
+    return scm_from_ptr(object);
+}
+
 scm_val scm_try_make_rational(int64_t numerator, int64_t denominator) {
     if (denominator == 0) return SCM_FALSE;
 
@@ -629,7 +760,13 @@ scm_val scm_try_make_rational(int64_t numerator, int64_t denominator) {
     d /= a;
     int negative = (numerator < 0) != (denominator < 0);
     uint64_t limit = negative ? magnitude64(SCM_FIXNUM_MIN) : SCM_FIXNUM_MAX;
-    if (n > limit || d > SCM_FIXNUM_MAX) return SCM_FALSE;
+    if (n > limit || d > SCM_FIXNUM_MAX) {
+        if (d != 1 && n > limit) return SCM_FALSE;
+        uint64_t wide = d == 1 ? n : d;
+        int64_t coefficient = d == 1 ? 1 : (int64_t)n;
+        uint32_t limbs[] = {(uint32_t)wide, (uint32_t)(wide >> 32)};
+        return scm_pack_magnitude(d == 1, negative ? -coefficient : coefficient, limbs, 2);
+    }
     numerator = negative ? -(int64_t)n : (int64_t)n;
     denominator = (int64_t)d;
     if (denominator == 1) return scm_from_fixnum(numerator);
@@ -657,13 +794,6 @@ scm_val scm_make_complex(scm_val real, scm_val imag) {
     if (scm_is_fixnum(imag) && scm_to_fixnum(imag) == 0) {
         return real;
     }
-    if (scm_is_flonum(imag)) {
-        scm_flonum_t *f = (scm_flonum_t *)scm_to_ptr(imag);
-        if (f->value == 0.0) {
-            return real;
-        }
-    }
-
     scm_complex_t *cplx = scm_session_object(sizeof(scm_complex_t), trace_object, NULL);
     cplx->header.type = SCM_TYPE_COMPLEX;
     cplx->header.size = sizeof(scm_complex_t);
@@ -731,23 +861,65 @@ scm_val scm_invoke(scm_val closure, size_t argc, scm_val *argv) {
     }
 
     scm_closure_t *clos = (scm_closure_t *)scm_to_ptr(closure);
-    if (clos->array_proc) scm_runtime_error("invoke: expected a compiled continuation\n");
-    scm_closure_func_t func = (scm_closure_func_t)clos->code;
-
+    if (clos->array_proc) {
+        if (!argc || !scm_is_closure(argv[0])) scm_runtime_error("invoke: missing return continuation");
+        scm_val value = clos->array_proc(clos->array_data, argc - 1, argv + 1);
+        return scm_bounce(argv[0], value);
+    }
+    // Generated closures have fixed C prototypes. Match the actual argument count.
     switch (argc) {
-        case 0:  return func(closure);
-        case 1:  return func(closure, argv[0]);
-        case 2:  return func(closure, argv[0], argv[1]);
-        case 3:  return func(closure, argv[0], argv[1], argv[2]);
-        case 4:  return func(closure, argv[0], argv[1], argv[2], argv[3]);
-        case 5:  return func(closure, argv[0], argv[1], argv[2], argv[3], argv[4]);
-        case 6:  return func(closure, argv[0], argv[1], argv[2], argv[3], argv[4], argv[5]);
-        case 7:  return func(closure, argv[0], argv[1], argv[2], argv[3], argv[4], argv[5], argv[6]);
-        case 8:  return func(closure, argv[0], argv[1], argv[2], argv[3], argv[4], argv[5], argv[6], argv[7]);
-        case 9:  return func(closure, argv[0], argv[1], argv[2], argv[3], argv[4], argv[5], argv[6], argv[7], argv[8]);
-        case 10: return func(closure, argv[0], argv[1], argv[2], argv[3], argv[4], argv[5], argv[6], argv[7], argv[8], argv[9]);
-        case 11: return func(closure, argv[0], argv[1], argv[2], argv[3], argv[4], argv[5], argv[6], argv[7], argv[8], argv[9], argv[10]);
-        case 12: return func(closure, argv[0], argv[1], argv[2], argv[3], argv[4], argv[5], argv[6], argv[7], argv[8], argv[9], argv[10], argv[11]);
+        case 0: {
+            typedef scm_val (*entry)(scm_val);
+            return ((entry)clos->code)(closure);
+        }
+        case 1: {
+            typedef scm_val (*entry)(scm_val, scm_val);
+            return ((entry)clos->code)(closure, argv[0]);
+        }
+        case 2: {
+            typedef scm_val (*entry)(scm_val, scm_val, scm_val);
+            return ((entry)clos->code)(closure, argv[0], argv[1]);
+        }
+        case 3: {
+            typedef scm_val (*entry)(scm_val, scm_val, scm_val, scm_val);
+            return ((entry)clos->code)(closure, argv[0], argv[1], argv[2]);
+        }
+        case 4: {
+            typedef scm_val (*entry)(scm_val, scm_val, scm_val, scm_val, scm_val);
+            return ((entry)clos->code)(closure, argv[0], argv[1], argv[2], argv[3]);
+        }
+        case 5: {
+            typedef scm_val (*entry)(scm_val, scm_val, scm_val, scm_val, scm_val, scm_val);
+            return ((entry)clos->code)(closure, argv[0], argv[1], argv[2], argv[3], argv[4]);
+        }
+        case 6: {
+            typedef scm_val (*entry)(scm_val, scm_val, scm_val, scm_val, scm_val, scm_val, scm_val);
+            return ((entry)clos->code)(closure, argv[0], argv[1], argv[2], argv[3], argv[4], argv[5]);
+        }
+        case 7: {
+            typedef scm_val (*entry)(scm_val, scm_val, scm_val, scm_val, scm_val, scm_val, scm_val, scm_val);
+            return ((entry)clos->code)(closure, argv[0], argv[1], argv[2], argv[3], argv[4], argv[5], argv[6]);
+        }
+        case 8: {
+            typedef scm_val (*entry)(scm_val, scm_val, scm_val, scm_val, scm_val, scm_val, scm_val, scm_val, scm_val);
+            return ((entry)clos->code)(closure, argv[0], argv[1], argv[2], argv[3], argv[4], argv[5], argv[6], argv[7]);
+        }
+        case 9: {
+            typedef scm_val (*entry)(scm_val, scm_val, scm_val, scm_val, scm_val, scm_val, scm_val, scm_val, scm_val, scm_val);
+            return ((entry)clos->code)(closure, argv[0], argv[1], argv[2], argv[3], argv[4], argv[5], argv[6], argv[7], argv[8]);
+        }
+        case 10: {
+            typedef scm_val (*entry)(scm_val, scm_val, scm_val, scm_val, scm_val, scm_val, scm_val, scm_val, scm_val, scm_val, scm_val);
+            return ((entry)clos->code)(closure, argv[0], argv[1], argv[2], argv[3], argv[4], argv[5], argv[6], argv[7], argv[8], argv[9]);
+        }
+        case 11: {
+            typedef scm_val (*entry)(scm_val, scm_val, scm_val, scm_val, scm_val, scm_val, scm_val, scm_val, scm_val, scm_val, scm_val, scm_val);
+            return ((entry)clos->code)(closure, argv[0], argv[1], argv[2], argv[3], argv[4], argv[5], argv[6], argv[7], argv[8], argv[9], argv[10]);
+        }
+        case 12: {
+            typedef scm_val (*entry)(scm_val, scm_val, scm_val, scm_val, scm_val, scm_val, scm_val, scm_val, scm_val, scm_val, scm_val, scm_val, scm_val);
+            return ((entry)clos->code)(closure, argv[0], argv[1], argv[2], argv[3], argv[4], argv[5], argv[6], argv[7], argv[8], argv[9], argv[10], argv[11]);
+        }
         default:
             scm_runtime_error("invoke: unsupported arity %zu\n", argc);
     }
@@ -826,28 +998,12 @@ scm_val scm_call_array(scm_val closure, size_t argc, const scm_val *argv) {
 
     scm_closure_t *clos = (scm_closure_t *)scm_to_ptr(closure);
     if (clos->array_proc) return clos->array_proc(clos->array_data, argc, argv);
-    scm_closure_func_t func = (scm_closure_func_t)clos->code;
-
-    // Get identity continuation for non-tail calls
-    scm_val k = get_identity_cont();
-    scm_val result;
-
-    // Call with the right number of arguments (CPS: add k after closure)
-    switch (argc) {
-        case 0:  result = func(closure, k); break;
-        case 1:  result = func(closure, k, argv[0]); break;
-        case 2:  result = func(closure, k, argv[0], argv[1]); break;
-        case 3:  result = func(closure, k, argv[0], argv[1], argv[2]); break;
-        case 4:  result = func(closure, k, argv[0], argv[1], argv[2], argv[3]); break;
-        case 5:  result = func(closure, k, argv[0], argv[1], argv[2], argv[3], argv[4]); break;
-        case 6:  result = func(closure, k, argv[0], argv[1], argv[2], argv[3], argv[4], argv[5]); break;
-        case 7:  result = func(closure, k, argv[0], argv[1], argv[2], argv[3], argv[4], argv[5], argv[6]); break;
-        case 8:  result = func(closure, k, argv[0], argv[1], argv[2], argv[3], argv[4], argv[5], argv[6], argv[7]); break;
-        default:
-            scm_runtime_error("call: unsupported arity %zu\n", argc);
-    }
-
-    // Trampoline to get final result (handles CPS thunks)
+    scm_val arguments[9];
+    if (argc >= sizeof(arguments) / sizeof(*arguments))
+        scm_runtime_error("call: unsupported arity %zu\n", argc);
+    arguments[0] = get_identity_cont();
+    if (argc) memcpy(arguments + 1, argv, argc * sizeof(*argv));
+    scm_val result = scm_invoke(closure, argc + 1, arguments);
     return scm_trampoline(result);
 }
 
@@ -864,59 +1020,41 @@ scm_val scm_call(scm_val closure, size_t argc, ...) {
 }
 
 // Multiple values support
-scm_val scm_make_values_n(size_t count, ...) {
-    // Single value: just return the value directly (no wrapping)
-    if (count == 1) {
-        va_list ap;
-        va_start(ap, count);
-        scm_val v = va_arg(ap, scm_val);
-        va_end(ap);
-        return v;
-    }
-
-    // Multiple values: wrap in a values object
-    if (count > SCM_VALUES_MAX) {
+scm_val scm_make_values_array(size_t count, const scm_val *values) {
+    if (count == 1) return values[0];
+    if (count > SCM_VALUES_MAX)
         scm_runtime_error("values: too many values (%zu, max %d)\n", count, SCM_VALUES_MAX);
-    }
-
-    scm_values_t *vals = scm_session_object(sizeof(scm_values_t), trace_object, NULL);
-    vals->header.type = SCM_TYPE_VALUES;
-    vals->header.size = sizeof(scm_values_t);
-    vals->count = (uint8_t)count;
-
-    va_list ap;
-    va_start(ap, count);
-    for (size_t i = 0; i < count; i++) {
-        vals->values[i] = va_arg(ap, scm_val);
-    }
-    va_end(ap);
-
-    return scm_from_ptr(vals);
+    scm_values_t *result = scm_session_object(sizeof(*result), trace_object, NULL);
+    result->header = (scm_header_t){.type = SCM_TYPE_VALUES, .size = sizeof(*result)};
+    result->count = (uint8_t)count;
+    if (count) memcpy(result->values, values, count * sizeof(*values));
+    return scm_from_ptr(result);
 }
 
-// call-with-values: call producer (0 args), then apply consumer to result(s)
+scm_val scm_make_values_n(size_t count, ...) {
+    if (count > SCM_VALUES_MAX)
+        scm_runtime_error("values: too many values (%zu, max %d)\n", count, SCM_VALUES_MAX);
+    scm_val values[SCM_VALUES_MAX];
+    va_list ap;
+    va_start(ap, count);
+    for (size_t i = 0; i < count; i++) values[i] = va_arg(ap, scm_val);
+    va_end(ap);
+    return scm_make_values_array(count, values);
+}
+
+size_t scm_values_count(scm_val result) {
+    return scm_is_values(result) ? ((scm_values_t *)scm_to_ptr(result))->count : 1;
+}
+
+int scm_values_ref(scm_val result, size_t index, scm_val *value) {
+    if (index >= scm_values_count(result)) return 0;
+    *value = scm_is_values(result) ? ((scm_values_t *)scm_to_ptr(result))->values[index] : result;
+    return 1;
+}
+
 scm_val scm_call_with_values(scm_val producer, scm_val consumer) {
-    // Call the producer (no arguments)
-    scm_val result = scm_call(producer, 0);
-
-    // If result is a values object, unpack and call consumer with multiple args
-    if (scm_is_values(result)) {
-        scm_values_t *vals = (scm_values_t *)scm_to_ptr(result);
-        switch (vals->count) {
-            case 0:  return scm_call(consumer, 0);
-            case 1:  return scm_call(consumer, 1, vals->values[0]);
-            case 2:  return scm_call(consumer, 2, vals->values[0], vals->values[1]);
-            case 3:  return scm_call(consumer, 3, vals->values[0], vals->values[1], vals->values[2]);
-            case 4:  return scm_call(consumer, 4, vals->values[0], vals->values[1], vals->values[2], vals->values[3]);
-            case 5:  return scm_call(consumer, 5, vals->values[0], vals->values[1], vals->values[2], vals->values[3], vals->values[4]);
-            case 6:  return scm_call(consumer, 6, vals->values[0], vals->values[1], vals->values[2], vals->values[3], vals->values[4], vals->values[5]);
-            case 7:  return scm_call(consumer, 7, vals->values[0], vals->values[1], vals->values[2], vals->values[3], vals->values[4], vals->values[5], vals->values[6]);
-            case 8:  return scm_call(consumer, 8, vals->values[0], vals->values[1], vals->values[2], vals->values[3], vals->values[4], vals->values[5], vals->values[6], vals->values[7]);
-            default:
-                scm_runtime_error("call-with-values: too many values (%d)\n", vals->count);
-        }
-    }
-
-    // Single value: call consumer with that one argument
-    return scm_call(consumer, 1, result);
+    scm_val result = scm_call_array(producer, 0, NULL);
+    if (!scm_is_values(result)) return scm_call_array(consumer, 1, &result);
+    scm_values_t *values = scm_to_ptr(result);
+    return scm_call_array(consumer, values->count, values->values);
 }

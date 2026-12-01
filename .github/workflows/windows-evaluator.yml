@@ -1,0 +1,29 @@
+name: Windows evaluator
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 3 * * *'
+
+jobs:
+  qualify:
+    runs-on: windows-2022
+    strategy:
+      fail-fast: false
+      matrix:
+        configuration: [Debug, Release, Sanitized]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and run the Windows suite
+        shell: pwsh
+        run: ./tools/qualify-windows.ps1 -Configuration ${{ matrix.configuration }}
+      - name: Save qualification evidence
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-${{ matrix.configuration }}
+          path: |
+            build/windows-${{ matrix.configuration }}/results.xml
+            build/windows-${{ matrix.configuration }}/binding-results.tsv
+            build/windows-${{ matrix.configuration }}/coverage.tsv

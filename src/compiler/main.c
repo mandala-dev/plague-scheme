@@ -115,11 +115,13 @@ int main(int argc, char **argv) {
         do {
             tok = lexer_next(&lex);
             printf("%d:%d %s", tok.line, tok.column, token_type_name(tok.type));
-            if (tok.type == TOK_SYMBOL || tok.type == TOK_STRING) {
+            if (tok.type == TOK_SYMBOL || tok.type == TOK_STRING || tok.type == TOK_NUMBER_TEXT) {
                 printf(" \"%.*s\"", (int)tok.length, tok.start);
             } else if (tok.type == TOK_NUMBER) {
                 if (tok.is_float) {
                     printf(" %g", tok.value.flonum);
+                } else if (tok.is_rational) {
+                    printf(" %lld/%lld",(long long)tok.value.rational.numerator,(long long)tok.value.rational.denominator);
                 } else {
                     printf(" %lld", (long long)tok.value.integer);
                 }
@@ -158,6 +160,8 @@ int main(int argc, char **argv) {
 
     if (parser.had_error) {
         fprintf(stderr, "%s\n", parser.error_message);
+        for (size_t i = 0; i < count; i++) ast_free(exprs[i]);
+        free(exprs);
         free(source);
         library_registry_free(lib_reg);
         return 1;

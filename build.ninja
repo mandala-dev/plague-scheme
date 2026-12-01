@@ -11,12 +11,16 @@ ldflags_gc = -lgc
 
 # Compilation rule (standard)
 rule cc
-  command = $cc $cflags -c $in -o $out
+  command = $cc $cflags -MMD -MF $out.d -c $in -o $out
+  depfile = $out.d
+  deps = gcc
   description = CC $out
 
 # Compilation rule (with GC)
 rule cc_gc
-  command = $cc $cflags_gc -c $in -o $out
+  command = $cc $cflags_gc -MMD -MF $out.d -c $in -o $out
+  depfile = $out.d
+  deps = gcc
   description = CC (GC) $out
 
 # Linking rule (standard)
@@ -53,18 +57,34 @@ build build/bin/pscm.exe: link $
   build/obj/compiler/memory.o $
   build/obj/compiler/codegen.o $
   build/obj/compiler/macros.o $
+  build/obj/compiler/syntax.o $
+  build/obj/compiler/features.o $
   build/obj/compiler/library.o $
   build/obj/compiler/main.o $
   build/obj/runtime/types.o $
   build/obj/runtime/prims.o
 
 # Source evaluator and terminal REPL
+build build/obj/compiler/read.o: cc src/compiler/read.c
+build build/obj/compiler/features.o: cc src/compiler/features.c
+build build/obj/compiler/syntax.o: cc src/compiler/syntax.c
+build build/obj/embed/syntax.o: cc src/embed/syntax.c
+build build/obj/embed/library.o: cc src/embed/library.c
+build build/obj/embed/record.o: cc src/embed/record.c
+build build/obj/embed/machine.o: cc src/embed/machine.c
 build build/obj/embed/eval.o: cc src/embed/eval.c
 build build/obj/repl/repl.o: cc src/repl/repl.c
 
 build build/bin/pscm-eval.exe: link $
   build/obj/repl/repl.o $
   build/obj/embed/eval.o $
+  build/obj/embed/machine.o $
+  build/obj/embed/record.o $
+  build/obj/embed/library.o $
+  build/obj/embed/syntax.o $
+  build/obj/compiler/syntax.o $
+  build/obj/compiler/features.o $
+  build/obj/compiler/read.o $
   build/obj/compiler/lexer.o $
   build/obj/compiler/parser.o $
   build/obj/compiler/memory.o $
@@ -74,6 +94,13 @@ build build/bin/pscm-eval.exe: link $
 build build/bin/pscm-repl.exe: link $
   build/obj/repl/repl.o $
   build/obj/embed/eval.o $
+  build/obj/embed/machine.o $
+  build/obj/embed/record.o $
+  build/obj/embed/library.o $
+  build/obj/embed/syntax.o $
+  build/obj/compiler/syntax.o $
+  build/obj/compiler/features.o $
+  build/obj/compiler/read.o $
   build/obj/compiler/lexer.o $
   build/obj/compiler/parser.o $
   build/obj/compiler/memory.o $

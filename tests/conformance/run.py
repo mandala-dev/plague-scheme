@@ -36,6 +36,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--compiler", type=Path, help="path to the Scheme-to-C compiler")
     parser.add_argument("--runner", type=Path, help="executable accepting one Scheme program path")
+    parser.add_argument("--runner-arg", action="append", default=[], help="argument before the Scheme program path")
     parser.add_argument("--cc", default="clang")
     parser.add_argument("--case", action="append", help="run a named case (repeatable)")
     parser.add_argument("--emit", type=Path, help="write standalone Scheme programs here")
@@ -52,9 +53,10 @@ def main():
         directory = Path(work)
         objects = []
         if args.compiler:
-            for unit in ["types", "prims"]:
-                obj = directory / (unit + ".o")
-                invoke([args.cc, "-c", ROOT / "src/runtime" / (unit + ".c"),
+            for unit in ["runtime/types", "runtime/prims", "compiler/read", "compiler/parser",
+                         "compiler/lexer", "compiler/memory"]:
+                obj = directory / (Path(unit).name + ".o")
+                invoke([args.cc, "-c", ROOT / "src" / (unit + ".c"),
                         "-I", ROOT / "src", "-o", obj], directory, args.timeout)
                 objects.append(obj)
         for name in names:
@@ -78,7 +80,7 @@ def main():
                                 *libraries, "-o", exe], case_dir, args.timeout)
                         command = [exe]
                     else:
-                        command = [engine.resolve(), program]
+                        command = [engine.resolve(), *args.runner_arg, program]
                     lines = invoke(command, case_dir, args.timeout)
                     if f"PASS {name}" not in lines:
                         raise RuntimeError(f"missing success marker in {lines[:4]}")
