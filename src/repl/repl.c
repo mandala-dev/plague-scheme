@@ -1,196 +1,73 @@
-#include "../runtime/types.h"
-#include "../runtime/prims.h"
-#include "../compiler/lexer.h"
-#include "../compiler/parser.h"
-#include "../compiler/macros.h"
-#include "../compiler/codegen.h"
-#include <stdio.h>
+#include "embed/eval.h"
 #include <stdlib.h>
 #include <string.h>
+#ifdef _WIN32
+#include <io.h>
+#define interactive_input() _isatty(_fileno(stdin))
+#else
+#include <unistd.h>
+#define interactive_input() isatty(STDIN_FILENO)
+#endif
 
-/*
- * Simple REPL for Plague Scheme
- *
- * This REPL compiles each expression to C, then executes it.
- * It maintains state between expressions by keeping track of
- * definitions.
- *
- * Note: This is a "compile-and-run" REPL, not an interpreter.
- * Each expression is compiled to C and dynamically executed.
- * For now, we use a simpler approach: just compile and print.
- */
+enum { SOURCE_MAX = 65536 };
 
-#define MAX_INPUT 4096
-
-static char input_buffer[MAX_INPUT];
-static size_t input_pos = 0;
-
-// Read a line, handling multi-line input for incomplete expressions
-static int read_line(const char *prompt) {
-    printf("%s", prompt);
-    fflush(stdout);
-
-    if (!fgets(input_buffer + input_pos, MAX_INPUT - input_pos, stdin)) {
-        return 0;  // EOF
+static int run_file(pscm_vm *vm, const char *path, char *buffer) {
+    FILE *file = fopen(path, "rb");
+    if (!file) { perror(path); return 0; }
+    size_t size = fread(buffer, 1, SOURCE_MAX + 1, file);
+    int failed = ferror(file);
+    fclose(file);
+    if (failed || size > SOURCE_MAX || memchr(buffer, 0, size)) {
+        fprintf(stderr, "%s: unreadable, oversized or non-text Scheme source\n", path);
+        return 0;
     }
-
-    input_pos += strlen(input_buffer + input_pos);
-    return 1;
+    buffer[size] = 0;
+    pscm_error error;
+    if (pscm_eval(vm, path, buffer, NULL, &error) == PSCM_OK) return 1;
+    fprintf(stderr, "%s\n", error.message);
+    return 0;
 }
 
-// Check if input has balanced parentheses
-static int is_complete(const char *input) {
-    int depth = 0;
-    int in_string = 0;
-    int in_comment = 0;
-
-    for (const char *p = input; *p; p++) {
-        if (in_comment) {
-            if (*p == '\n') in_comment = 0;
-            continue;
+static int repl(pscm_vm *vm, char *buffer) {
+    size_t size = 0;
+    int tty = interactive_input();
+    pscm_error error;
+    for (;;) {
+        if (tty) { fputs(size ? "... " : "> ", stdout); fflush(stdout); }
+        if (!fgets(buffer + size, (int)(SOURCE_MAX + 2 - size), stdin)) {
+            if (size) fprintf(stderr, "%s\n", error.message);
+            return !size && !ferror(stdin);
         }
-
-        if (in_string) {
-            if (*p == '\\' && p[1]) {
-                p++;  // Skip escaped char
-                continue;
-            }
-            if (*p == '"') in_string = 0;
-            continue;
+        size += strlen(buffer + size);
+        if (size > SOURCE_MAX) {
+            fprintf(stderr, "<stdin>: source exceeds 64 KiB\n");
+            return 0;
         }
-
-        switch (*p) {
-            case ';':
-                in_comment = 1;
-                break;
-            case '"':
-                in_string = 1;
-                break;
-            case '(':
-            case '[':
-                depth++;
-                break;
-            case ')':
-            case ']':
-                depth--;
-                break;
-        }
+        scm_val value;
+        pscm_status status = pscm_eval(vm, "<stdin>", buffer, &value, &error);
+        if (status == PSCM_INCOMPLETE) continue;
+        if (status == PSCM_ERROR) fprintf(stderr, "%s\n", error.message);
+        else if (value != SCM_VOID) { pscm_write_value(stdout, value); fputc('\n', stdout); }
+        pscm_vm_collect(vm);
+        size = 0;
     }
-
-    return depth == 0 && !in_string;
-}
-
-// Print welcome message
-static void print_welcome(void) {
-    printf("Plague Scheme REPL\n");
-    printf("Type expressions to evaluate. Use Ctrl+D to exit.\n");
-    printf("Note: Each expression is compiled and evaluated.\n\n");
-}
-
-// Evaluate a single expression (compile-time evaluation for simple expressions)
-static void eval_expr(const char *input, macro_env_t *macro_env) {
-    // Parse the expression
-    parser_t parser;
-    parser_init(&parser, input, "<repl>");
-
-    ast_node_t *expr = parser_parse(&parser);
-    if (parser.had_error) {
-        fprintf(stderr, "Parse error: %s\n", parser.error_message);
-        return;
-    }
-
-    if (!expr) {
-        return;  // Empty input
-    }
-
-    // Check for special REPL commands
-    if (ast_is_pair(expr)) {
-        ast_node_t *head = ast_car(expr);
-        if (ast_is_symbol(head)) {
-            const char *name = symbol_name(head);
-            if (strcmp(name, "define-syntax") == 0) {
-                // Register macro
-                char *error = NULL;
-                if (macro_parse_define_syntax(macro_env, expr, &error) < 0) {
-                    fprintf(stderr, "Macro error: %s\n", error);
-                    free(error);
-                } else {
-                    printf("; macro defined\n");
-                }
-                ast_free(expr);
-                return;
-            }
-        }
-    }
-
-    // Expand macros
-    char *error = NULL;
-    ast_node_t *expanded = macro_expand(macro_env, expr, &error);
-    if (error) {
-        fprintf(stderr, "Expansion error: %s\n", error);
-        free(error);
-        ast_free(expr);
-        return;
-    }
-
-    // For now, just print the expanded form
-    // A full REPL would compile and execute this
-    printf("; => ");
-    ast_print(expanded);
-
-    // TODO: Actually compile and run the expression
-    // This would require:
-    // 1. Generate C code for the expression
-    // 2. Write to temp file
-    // 3. Compile with C compiler
-    // 4. Load and execute
-    // For now, we just show the expanded AST
-
-    if (expanded != expr) {
-        // If macro expansion happened, expr was replaced
-        // expanded shares structure with expr in current impl
-    }
-    ast_free(expr);
 }
 
 int main(int argc, char **argv) {
-    (void)argc;
-    (void)argv;
-
-    print_welcome();
-
-    // Initialize macro environment
-    macro_env_t *macro_env = macro_env_create();
-
-    while (1) {
-        // Clear input buffer
-        input_buffer[0] = '\0';
-        input_pos = 0;
-
-        // Read first line
-        if (!read_line("pscm> ")) {
-            printf("\nGoodbye!\n");
-            break;
-        }
-
-        // Read continuation lines if needed
-        while (!is_complete(input_buffer)) {
-            if (!read_line("... > ")) {
-                printf("\nGoodbye!\n");
-                macro_env_free(macro_env);
-                return 0;
-            }
-        }
-
-        // Skip empty input
-        if (input_buffer[0] == '\0' || input_buffer[0] == '\n') {
-            continue;
-        }
-
-        // Evaluate the expression
-        eval_expr(input_buffer, macro_env);
+    int prompt = argc == 1 || strcmp(argv[1], "--repl") == 0;
+    int first = prompt ? 2 : 1;
+    if (argc > first + 1) {
+        fprintf(stderr, "usage: %s [--repl] [script.scm]\n", argv[0]);
+        return 2;
     }
-
-    macro_env_free(macro_env);
-    return 0;
+    pscm_error error;
+    pscm_vm *vm = pscm_vm_create(stdout, &error);
+    if (!vm) { fprintf(stderr, "%s\n", error.message); return 1; }
+    char *buffer = malloc(SOURCE_MAX + 2);
+    int ok = buffer != NULL;
+    if (ok && argc > first) ok = run_file(vm, argv[first], buffer);
+    if (ok && prompt) ok = repl(vm, buffer);
+    free(buffer);
+    pscm_vm_destroy(vm);
+    return ok ? 0 : 1;
 }

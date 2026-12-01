@@ -1,3 +1,4 @@
+#include "session.h"
 #include "prims.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -76,8 +77,7 @@ static void to_rational(scm_val v, int64_t *n, int64_t *d) {
 
 static void type_error(const char *proc, const char *expected, scm_val got) {
     (void)got;
-    fprintf(stderr, "%s: expected %s\n", proc, expected);
-    exit(1);
+    scm_runtime_error("%s: expected %s\n", proc, expected);
 }
 
 // Helper to convert any real number to double
@@ -163,8 +163,7 @@ scm_val scm_div(scm_val a, scm_val b) {
     require_number("/", a);
     require_number("/", b);
     if (scm_zerop(b) == SCM_TRUE) {
-        fprintf(stderr, "/: division by zero\n");
-        exit(1);
+        scm_runtime_error("/: division by zero\n");
     }
     if (scm_is_complex(a) || scm_is_complex(b)) {
         scm_val ar = real_part(a), ai = imaginary_part(a);
@@ -190,8 +189,7 @@ scm_val scm_quotient(scm_val a, scm_val b) {
     int64_t fb = scm_to_fixnum(b);
 
     if (fb == 0) {
-        fprintf(stderr, "quotient: division by zero\n");
-        exit(1);
+        scm_runtime_error("quotient: division by zero\n");
     }
 
     return scm_from_fixnum(fa / fb);
@@ -205,8 +203,7 @@ scm_val scm_remainder(scm_val a, scm_val b) {
     int64_t fb = scm_to_fixnum(b);
 
     if (fb == 0) {
-        fprintf(stderr, "remainder: division by zero\n");
-        exit(1);
+        scm_runtime_error("remainder: division by zero\n");
     }
 
     return scm_from_fixnum(fa % fb);
@@ -220,8 +217,7 @@ scm_val scm_modulo(scm_val a, scm_val b) {
     int64_t fb = scm_to_fixnum(b);
 
     if (fb == 0) {
-        fprintf(stderr, "modulo: division by zero\n");
-        exit(1);
+        scm_runtime_error("modulo: division by zero\n");
     }
 
     int64_t result = fa % fb;
@@ -252,8 +248,7 @@ scm_val scm_add_n(int argc, ...) {
 
 scm_val scm_sub_n(int argc, ...) {
     if (argc == 0) {
-        fprintf(stderr, "-: requires at least one argument\n");
-        exit(1);
+        scm_runtime_error("-: requires at least one argument\n");
     }
 
     va_list args;
@@ -591,8 +586,7 @@ scm_val scm_min(scm_val a, scm_val b) {
 
 scm_val scm_max_n(int argc, ...) {
     if (argc == 0) {
-        fprintf(stderr, "max: requires at least one argument\n");
-        exit(1);
+        scm_runtime_error("max: requires at least one argument\n");
     }
     va_list args;
     va_start(args, argc);
@@ -606,8 +600,7 @@ scm_val scm_max_n(int argc, ...) {
 
 scm_val scm_min_n(int argc, ...) {
     if (argc == 0) {
-        fprintf(stderr, "min: requires at least one argument\n");
-        exit(1);
+        scm_runtime_error("min: requires at least one argument\n");
     }
     va_list args;
     va_start(args, argc);
@@ -804,8 +797,7 @@ scm_val scm_exp(scm_val v) {
 scm_val scm_log(scm_val v) {
     double d = to_double(v);
     if (d <= 0) {
-        fprintf(stderr, "log: domain error\n");
-        exit(1);
+        scm_runtime_error("log: domain error\n");
     }
     return scm_make_flonum(log(d));
 }
@@ -814,8 +806,7 @@ scm_val scm_log2(scm_val v, scm_val base) {
     double dv = to_double(v);
     double db = to_double(base);
     if (dv <= 0 || db <= 0 || db == 1) {
-        fprintf(stderr, "log: domain error\n");
-        exit(1);
+        scm_runtime_error("log: domain error\n");
     }
     return scm_make_flonum(log(dv) / log(db));
 }
@@ -835,8 +826,7 @@ scm_val scm_tan(scm_val v) {
 scm_val scm_asin(scm_val v) {
     double d = to_double(v);
     if (d < -1 || d > 1) {
-        fprintf(stderr, "asin: domain error\n");
-        exit(1);
+        scm_runtime_error("asin: domain error\n");
     }
     return scm_make_flonum(asin(d));
 }
@@ -844,8 +834,7 @@ scm_val scm_asin(scm_val v) {
 scm_val scm_acos(scm_val v) {
     double d = to_double(v);
     if (d < -1 || d > 1) {
-        fprintf(stderr, "acos: domain error\n");
-        exit(1);
+        scm_runtime_error("acos: domain error\n");
     }
     return scm_make_flonum(acos(d));
 }
@@ -970,8 +959,7 @@ scm_val scm_inexact_to_exact(scm_val v) {
         scm_flonum_t *f = (scm_flonum_t *)scm_to_ptr(v);
         double d = f->value;
         if (!isfinite(d)) {
-            fprintf(stderr, "inexact->exact: cannot convert infinity or NaN\n");
-            exit(1);
+            scm_runtime_error("inexact->exact: cannot convert infinity or NaN\n");
         }
         if (d == 0.0) return scm_from_fixnum(0);
         int exponent;
@@ -1054,8 +1042,7 @@ scm_val scm_length(scm_val lst) {
         lst = scm_cdr(lst);
     }
     if (!scm_is_nil(lst)) {
-        fprintf(stderr, "length: not a proper list\n");
-        exit(1);
+        scm_runtime_error("length: not a proper list\n");
     }
     return scm_from_fixnum(len);
 }
@@ -1205,8 +1192,7 @@ scm_val scm_string_ref(scm_val s, scm_val k) {
     scm_string_t *str = (scm_string_t *)scm_to_ptr(s);
     int64_t idx = scm_to_fixnum(k);
     if (idx < 0 || (size_t)idx >= str->length) {
-        fprintf(stderr, "string-ref: index out of bounds\n");
-        exit(1);
+        scm_runtime_error("string-ref: index out of bounds\n");
     }
     return scm_make_char((unsigned char)str->data[idx]);
 }
@@ -1218,8 +1204,7 @@ scm_val scm_string_set(scm_val s, scm_val k, scm_val c) {
     scm_string_t *str = (scm_string_t *)scm_to_ptr(s);
     int64_t idx = scm_to_fixnum(k);
     if (idx < 0 || (size_t)idx >= str->length) {
-        fprintf(stderr, "string-set!: index out of bounds\n");
-        exit(1);
+        scm_runtime_error("string-set!: index out of bounds\n");
     }
     scm_char_t *ch = (scm_char_t *)scm_to_ptr(c);
     str->data[idx] = (char)ch->codepoint;
@@ -1292,8 +1277,7 @@ scm_val scm_substring(scm_val s, scm_val start, scm_val end) {
     int64_t st = scm_to_fixnum(start);
     int64_t en = scm_to_fixnum(end);
     if (st < 0 || en < st || (size_t)en > str->length) {
-        fprintf(stderr, "substring: invalid indices\n");
-        exit(1);
+        scm_runtime_error("substring: invalid indices\n");
     }
     return scm_make_string(str->data + st, (size_t)(en - st));
 }
@@ -1385,8 +1369,7 @@ scm_val scm_string_fill(scm_val s, scm_val c) {
 
 scm_val scm_prim_make_string(int argc, ...) {
     if (argc < 1) {
-        fprintf(stderr, "make-string: requires at least 1 argument\n");
-        exit(1);
+        scm_runtime_error("make-string: requires at least 1 argument\n");
     }
     va_list args;
     va_start(args, argc);
@@ -1394,8 +1377,7 @@ scm_val scm_prim_make_string(int argc, ...) {
     if (!scm_is_fixnum(k)) type_error("make-string", "integer", k);
     int64_t len = scm_to_fixnum(k);
     if (len < 0) {
-        fprintf(stderr, "make-string: negative length\n");
-        exit(1);
+        scm_runtime_error("make-string: negative length\n");
     }
     char fillchar = ' ';  // Default fill
     if (argc >= 2) {
@@ -1530,8 +1512,7 @@ scm_val scm_vector_ref(scm_val v, scm_val k) {
     scm_vector_t *vec = (scm_vector_t *)scm_to_ptr(v);
     int64_t idx = scm_to_fixnum(k);
     if (idx < 0 || (size_t)idx >= vec->length) {
-        fprintf(stderr, "vector-ref: index out of bounds\n");
-        exit(1);
+        scm_runtime_error("vector-ref: index out of bounds\n");
     }
     return vec->elements[idx];
 }
@@ -1542,8 +1523,7 @@ scm_val scm_vector_set(scm_val v, scm_val k, scm_val val) {
     scm_vector_t *vec = (scm_vector_t *)scm_to_ptr(v);
     int64_t idx = scm_to_fixnum(k);
     if (idx < 0 || (size_t)idx >= vec->length) {
-        fprintf(stderr, "vector-set!: index out of bounds\n");
-        exit(1);
+        scm_runtime_error("vector-set!: index out of bounds\n");
     }
     vec->elements[idx] = val;
     return SCM_VOID;
@@ -1600,8 +1580,7 @@ scm_val scm_vector_fill(scm_val v, scm_val fill) {
 
 scm_val scm_prim_make_vector(int argc, ...) {
     if (argc < 1) {
-        fprintf(stderr, "make-vector: requires at least 1 argument\n");
-        exit(1);
+        scm_runtime_error("make-vector: requires at least 1 argument\n");
     }
     va_list args;
     va_start(args, argc);
@@ -1609,8 +1588,7 @@ scm_val scm_prim_make_vector(int argc, ...) {
     if (!scm_is_fixnum(k)) type_error("make-vector", "integer", k);
     int64_t len = scm_to_fixnum(k);
     if (len < 0) {
-        fprintf(stderr, "make-vector: negative length\n");
-        exit(1);
+        scm_runtime_error("make-vector: negative length\n");
     }
     scm_val fill = SCM_VOID;  // Default fill
     if (argc >= 2) {
@@ -1744,8 +1722,7 @@ scm_val scm_list_ref(scm_val lst, scm_val k) {
         idx--;
     }
     if (!scm_is_pair(lst)) {
-        fprintf(stderr, "list-ref: index out of bounds\n");
-        exit(1);
+        scm_runtime_error("list-ref: index out of bounds\n");
     }
     return scm_car(lst);
 }
@@ -1755,8 +1732,7 @@ scm_val scm_list_tail(scm_val lst, scm_val k) {
     int64_t idx = scm_to_fixnum(k);
     while (idx > 0) {
         if (!scm_is_pair(lst)) {
-            fprintf(stderr, "list-tail: index out of bounds\n");
-            exit(1);
+            scm_runtime_error("list-tail: index out of bounds\n");
         }
         lst = scm_cdr(lst);
         idx--;
@@ -1875,8 +1851,7 @@ scm_val scm_bytevector_u8_ref(scm_val bv, scm_val k) {
     scm_bytevector_t *b = (scm_bytevector_t *)scm_to_ptr(bv);
     int64_t idx = scm_to_fixnum(k);
     if (idx < 0 || (size_t)idx >= b->length) {
-        fprintf(stderr, "bytevector-u8-ref: index out of bounds\n");
-        exit(1);
+        scm_runtime_error("bytevector-u8-ref: index out of bounds\n");
     }
     return scm_from_fixnum(b->data[idx]);
 }
@@ -1889,12 +1864,10 @@ scm_val scm_bytevector_u8_set(scm_val bv, scm_val k, scm_val byte) {
     int64_t idx = scm_to_fixnum(k);
     int64_t val = scm_to_fixnum(byte);
     if (idx < 0 || (size_t)idx >= b->length) {
-        fprintf(stderr, "bytevector-u8-set!: index out of bounds\n");
-        exit(1);
+        scm_runtime_error("bytevector-u8-set!: index out of bounds\n");
     }
     if (val < 0 || val > 255) {
-        fprintf(stderr, "bytevector-u8-set!: byte value out of range\n");
-        exit(1);
+        scm_runtime_error("bytevector-u8-set!: byte value out of range\n");
     }
     b->data[idx] = (uint8_t)val;
     return SCM_VOID;
@@ -1902,8 +1875,7 @@ scm_val scm_bytevector_u8_set(scm_val bv, scm_val k, scm_val byte) {
 
 scm_val scm_prim_make_bytevector(int argc, ...) {
     if (argc < 1) {
-        fprintf(stderr, "make-bytevector: requires at least 1 argument\n");
-        exit(1);
+        scm_runtime_error("make-bytevector: requires at least 1 argument\n");
     }
     va_list args;
     va_start(args, argc);
@@ -1911,8 +1883,7 @@ scm_val scm_prim_make_bytevector(int argc, ...) {
     if (!scm_is_fixnum(k)) type_error("make-bytevector", "integer", k);
     int64_t len = scm_to_fixnum(k);
     if (len < 0) {
-        fprintf(stderr, "make-bytevector: negative length\n");
-        exit(1);
+        scm_runtime_error("make-bytevector: negative length\n");
     }
     uint8_t fillbyte = 0;
     if (argc >= 2) {
@@ -1920,8 +1891,7 @@ scm_val scm_prim_make_bytevector(int argc, ...) {
         if (scm_is_fixnum(fill)) {
             int64_t fb = scm_to_fixnum(fill);
             if (fb < 0 || fb > 255) {
-                fprintf(stderr, "make-bytevector: fill value out of range\n");
-                exit(1);
+                scm_runtime_error("make-bytevector: fill value out of range\n");
             }
             fillbyte = (uint8_t)fb;
         }
@@ -1942,8 +1912,7 @@ scm_val scm_bytevector_n(int argc, ...) {
         }
         int64_t val = scm_to_fixnum(v);
         if (val < 0 || val > 255) {
-            fprintf(stderr, "bytevector: byte value out of range\n");
-            exit(1);
+            scm_runtime_error("bytevector: byte value out of range\n");
         }
         b->data[i] = (uint8_t)val;
     }
@@ -2076,8 +2045,7 @@ scm_val scm_open_input_file(scm_val filename) {
     scm_string_t *s = (scm_string_t *)scm_to_ptr(filename);
     FILE *f = fopen(s->data, "r");
     if (!f) {
-        fprintf(stderr, "open-input-file: cannot open file: %s\n", s->data);
-        exit(1);
+        scm_runtime_error("open-input-file: cannot open file: %s\n", s->data);
     }
     return scm_make_port(f, SCM_PORT_INPUT | SCM_PORT_TEXTUAL, s->data);
 }
@@ -2087,8 +2055,7 @@ scm_val scm_open_output_file(scm_val filename) {
     scm_string_t *s = (scm_string_t *)scm_to_ptr(filename);
     FILE *f = fopen(s->data, "w");
     if (!f) {
-        fprintf(stderr, "open-output-file: cannot open file: %s\n", s->data);
-        exit(1);
+        scm_runtime_error("open-output-file: cannot open file: %s\n", s->data);
     }
     return scm_make_port(f, SCM_PORT_OUTPUT | SCM_PORT_TEXTUAL, s->data);
 }
@@ -2125,13 +2092,11 @@ static scm_port_t *get_input_port(int argc, va_list *args, const char *name) {
         port = scm_stdin_port;
     }
     if (!scm_is_input_port(port)) {
-        fprintf(stderr, "%s: not an input port\n", name);
-        exit(1);
+        scm_runtime_error("%s: not an input port\n", name);
     }
     scm_port_t *p = (scm_port_t *)scm_to_ptr(port);
     if (p->closed) {
-        fprintf(stderr, "%s: port is closed\n", name);
-        exit(1);
+        scm_runtime_error("%s: port is closed\n", name);
     }
     return p;
 }
@@ -2144,13 +2109,11 @@ static scm_port_t *get_output_port(int argc, va_list *args, const char *name) {
         port = scm_stdout_port;
     }
     if (!scm_is_output_port(port)) {
-        fprintf(stderr, "%s: not an output port\n", name);
-        exit(1);
+        scm_runtime_error("%s: not an output port\n", name);
     }
     scm_port_t *p = (scm_port_t *)scm_to_ptr(port);
     if (p->closed) {
-        fprintf(stderr, "%s: port is closed\n", name);
-        exit(1);
+        scm_runtime_error("%s: port is closed\n", name);
     }
     return p;
 }
@@ -2179,8 +2142,7 @@ scm_val scm_peek_char(int argc, ...) {
 
 scm_val scm_write_char(int argc, ...) {
     if (argc < 1) {
-        fprintf(stderr, "write-char: requires at least 1 argument\n");
-        exit(1);
+        scm_runtime_error("write-char: requires at least 1 argument\n");
     }
     va_list args;
     va_start(args, argc);
@@ -2223,8 +2185,7 @@ scm_val scm_read_line(int argc, ...) {
     size_t len = 0;
     char *buf = malloc(capacity);
     if (!buf) {
-        fprintf(stderr, "read-line: out of memory\n");
-        exit(1);
+        scm_runtime_error("read-line: out of memory\n");
     }
 
     int c;
@@ -2234,8 +2195,7 @@ scm_val scm_read_line(int argc, ...) {
             char *newbuf = realloc(buf, capacity);
             if (!newbuf) {
                 free(buf);
-                fprintf(stderr, "read-line: out of memory\n");
-                exit(1);
+                scm_runtime_error("read-line: out of memory\n");
             }
             buf = newbuf;
         }
@@ -2254,8 +2214,7 @@ scm_val scm_read_line(int argc, ...) {
 
 scm_val scm_write_string(int argc, ...) {
     if (argc < 1) {
-        fprintf(stderr, "write-string: requires at least 1 argument\n");
-        exit(1);
+        scm_runtime_error("write-string: requires at least 1 argument\n");
     }
     va_list args;
     va_start(args, argc);
@@ -2281,8 +2240,6 @@ scm_val scm_flush_output_port(int argc, ...) {
 }
 
 // Port-specific display/write/newline
-static void print_to_port(scm_val v, FILE *f);
-
 static void print_to_port(scm_val v, FILE *f) {
     if (scm_is_fixnum(v)) {
         fprintf(f, "%lld", (long long)scm_to_fixnum(v));
@@ -2359,8 +2316,7 @@ static void print_to_port(scm_val v, FILE *f) {
 
 scm_val scm_display_port(int argc, ...) {
     if (argc < 1) {
-        fprintf(stderr, "display: requires at least 1 argument\n");
-        exit(1);
+        scm_runtime_error("display: requires at least 1 argument\n");
     }
     va_list args;
     va_start(args, argc);
@@ -2383,8 +2339,7 @@ scm_val scm_display_port(int argc, ...) {
 
 scm_val scm_write_port(int argc, ...) {
     if (argc < 1) {
-        fprintf(stderr, "write: requires at least 1 argument\n");
-        exit(1);
+        scm_runtime_error("write: requires at least 1 argument\n");
     }
     va_list args;
     va_start(args, argc);
@@ -2428,8 +2383,7 @@ scm_val scm_peek_u8(int argc, ...) {
 
 scm_val scm_write_u8(int argc, ...) {
     if (argc < 1) {
-        fprintf(stderr, "write-u8: requires at least 1 argument\n");
-        exit(1);
+        scm_runtime_error("write-u8: requires at least 1 argument\n");
     }
     va_list args;
     va_start(args, argc);
@@ -2441,8 +2395,7 @@ scm_val scm_write_u8(int argc, ...) {
     int64_t b = scm_to_fixnum(byte);
     if (b < 0 || b > 255) {
         va_end(args);
-        fprintf(stderr, "write-u8: byte out of range\n");
-        exit(1);
+        scm_runtime_error("write-u8: byte out of range\n");
     }
     scm_port_t *p = get_output_port(argc - 1, &args, "write-u8");
     va_end(args);
@@ -2458,41 +2411,34 @@ void scm_error(const char *msg, scm_val irritant) {
         fprintf(stderr, ": ");
         scm_print(irritant);
     }
-    fprintf(stderr, "\n");
-    exit(1);
+    scm_runtime_error("\n");
 }
 
 // ============== Exception handling ==============
 
 // Exception handler stack
-#define MAX_EXCEPTION_HANDLERS 64
-static scm_val exception_handlers[MAX_EXCEPTION_HANDLERS];
-static int exception_handler_count = 0;
-
 void scm_push_exception_handler(scm_val handler) {
-    if (exception_handler_count >= MAX_EXCEPTION_HANDLERS) {
-        fprintf(stderr, "Exception handler stack overflow\n");
-        exit(1);
+    if (scm_control()->handler_count >= SCM_HANDLER_LIMIT) {
+        scm_runtime_error("Exception handler stack overflow\n");
     }
-    exception_handlers[exception_handler_count++] = handler;
+    scm_control()->handlers[scm_control()->handler_count++] = handler;
 }
 
 scm_val scm_pop_exception_handler(void) {
-    if (exception_handler_count <= 0) {
-        fprintf(stderr, "Exception handler stack underflow\n");
-        exit(1);
+    if (scm_control()->handler_count <= 0) {
+        scm_runtime_error("Exception handler stack underflow\n");
     }
-    return exception_handlers[--exception_handler_count];
+    return scm_control()->handlers[--scm_control()->handler_count];
 }
 
-// Helper to allocate error objects
+static void trace_error(scm_marker_t *marker, void *data) {
+    scm_error_object_t *error = data;
+    scm_mark_value(marker, error->message);
+    scm_mark_value(marker, error->irritants);
+}
+
 static scm_val make_error_object(scm_val message, scm_val irritants) {
-    scm_error_object_t *err = malloc(sizeof(scm_error_object_t));
-    if (!err) {
-        fprintf(stderr, "Out of memory in make_error_object\n");
-        exit(1);
-    }
-    memset(err, 0, sizeof(*err));
+    scm_error_object_t *err = scm_session_object(sizeof(*err), trace_error, NULL);
     err->header.type = SCM_TYPE_ERROR;
     err->header.size = sizeof(scm_error_object_t);
     err->message = message;
@@ -2527,8 +2473,7 @@ scm_val scm_error_irritants(scm_val err) {
 // (error message obj ...) - creates and raises an error
 scm_val scm_error_object(int argc, ...) {
     if (argc < 1) {
-        fprintf(stderr, "error: requires at least 1 argument\n");
-        exit(1);
+        scm_runtime_error("error: requires at least 1 argument\n");
     }
 
     va_list args;
@@ -2555,27 +2500,24 @@ scm_val scm_error_object(int argc, ...) {
     return scm_raise(err);
 }
 
-// External flag from types.c - set when escape continuation is used
-extern int scm_escape_occurred;
-
 // raise - raise an exception (non-continuable)
 scm_val scm_raise(scm_val obj) {
-    if (exception_handler_count > 0) {
+    if (scm_control()->handler_count > 0) {
         // Get current handler (don't pop yet - handler might return)
-        scm_val handler = exception_handlers[exception_handler_count - 1];
-        exception_handler_count--;  // Pop before calling to allow nested raises
+        scm_val handler = scm_control()->handlers[scm_control()->handler_count - 1];
+        scm_control()->handler_count--;  // Pop before calling to allow nested raises
 
         // Call the handler with the exception object
         scm_val result = scm_call(handler, 1, obj);
 
         // Check if handler escaped via call/cc - if so, don't re-raise
-        if (scm_escape_occurred) {
+        if (scm_control()->escaped) {
             return result;  // Handler escaped, return its result
         }
 
         // If handler returns normally, raise again (non-continuable)
         // But if no more handlers, print error and exit
-        if (exception_handler_count > 0) {
+        if (scm_control()->handler_count > 0) {
             return scm_raise(obj);
         } else {
             // Default behavior: print and exit
@@ -2610,23 +2552,22 @@ scm_val scm_raise(scm_val obj) {
 
 // raise-continuable - raise a continuable exception
 scm_val scm_raise_continuable(scm_val obj) {
-    if (exception_handler_count > 0) {
-        scm_val handler = exception_handlers[exception_handler_count - 1];
-        exception_handler_count--;
+    if (scm_control()->handler_count > 0) {
+        scm_val handler = scm_control()->handlers[scm_control()->handler_count - 1];
+        scm_control()->handler_count--;
 
         // Call the handler
         scm_val result = scm_call(handler, 1, obj);
 
         // Restore handler (since continuable)
-        exception_handlers[exception_handler_count++] = handler;
+        scm_control()->handlers[scm_control()->handler_count++] = handler;
 
         // Return handler's result (allows continuation)
         return result;
     } else {
         fprintf(stderr, "Unhandled continuable exception: ");
         scm_print(obj);
-        fprintf(stderr, "\n");
-        exit(1);
+        scm_runtime_error("\n");
     }
 }
 
@@ -2640,14 +2581,14 @@ scm_val scm_with_exception_handler(scm_val handler, scm_val thunk) {
     }
 
     // Save handler count to restore on escape
-    int saved_count = exception_handler_count;
+    int saved_count = scm_control()->handler_count;
     scm_push_exception_handler(handler);
     scm_val result = scm_call(thunk, 0);
 
     // Restore handler count (handles both normal return and escape)
     // If escape happened, handler might have been popped already
-    if (exception_handler_count >= saved_count) {
-        exception_handler_count = saved_count;
+    if (scm_control()->handler_count >= saved_count) {
+        scm_control()->handler_count = saved_count;
     }
     return result;
 }
@@ -2697,8 +2638,7 @@ static size_t list_length(scm_val lst) {
 // The last argument must be a list
 scm_val scm_apply(int argc, ...) {
     if (argc < 2) {
-        fprintf(stderr, "apply: requires at least 2 arguments\n");
-        exit(1);
+        scm_runtime_error("apply: requires at least 2 arguments\n");
     }
 
     va_list args;
@@ -2719,8 +2659,7 @@ scm_val scm_apply(int argc, ...) {
         intermediate[int_count++] = va_arg(args, scm_val);
         if (int_count >= 16) {
             va_end(args);
-            fprintf(stderr, "apply: too many intermediate arguments\n");
-            exit(1);
+            scm_runtime_error("apply: too many intermediate arguments\n");
         }
     }
     va_end(args);
@@ -2736,8 +2675,7 @@ scm_val scm_apply(int argc, ...) {
     // Build argument array
     scm_val *call_args = malloc(total_args * sizeof(scm_val));
     if (!call_args && total_args > 0) {
-        fprintf(stderr, "apply: out of memory\n");
-        exit(1);
+        scm_runtime_error("apply: out of memory\n");
     }
 
     // Copy intermediate args
@@ -2778,8 +2716,7 @@ scm_val scm_apply(int argc, ...) {
 // Apply proc to elements from each list in parallel, return list of results
 scm_val scm_map(int argc, ...) {
     if (argc < 2) {
-        fprintf(stderr, "map: requires at least 2 arguments\n");
-        exit(1);
+        scm_runtime_error("map: requires at least 2 arguments\n");
     }
 
     va_list args;
@@ -2796,8 +2733,7 @@ scm_val scm_map(int argc, ...) {
     scm_val lists[8];
     if (list_count > 8) {
         va_end(args);
-        fprintf(stderr, "map: too many lists\n");
-        exit(1);
+        scm_runtime_error("map: too many lists\n");
     }
 
     for (int i = 0; i < list_count; i++) {
@@ -2819,8 +2755,7 @@ scm_val scm_map(int argc, ...) {
                 break;
             }
             if (!scm_is_pair(lists[i])) {
-                fprintf(stderr, "map: improper list\n");
-                exit(1);
+                scm_runtime_error("map: improper list\n");
             }
         }
         if (done) break;
@@ -2844,8 +2779,7 @@ scm_val scm_map(int argc, ...) {
             case 7: val = scm_call(proc, 7, call_args[0], call_args[1], call_args[2], call_args[3], call_args[4], call_args[5], call_args[6]); break;
             case 8: val = scm_call(proc, 8, call_args[0], call_args[1], call_args[2], call_args[3], call_args[4], call_args[5], call_args[6], call_args[7]); break;
             default:
-                fprintf(stderr, "map: internal error\n");
-                exit(1);
+                scm_runtime_error("map: internal error\n");
         }
 
         // Append to result
@@ -2866,8 +2800,7 @@ scm_val scm_map(int argc, ...) {
 // Like map but discards results and returns void
 scm_val scm_for_each(int argc, ...) {
     if (argc < 2) {
-        fprintf(stderr, "for-each: requires at least 2 arguments\n");
-        exit(1);
+        scm_runtime_error("for-each: requires at least 2 arguments\n");
     }
 
     va_list args;
@@ -2884,8 +2817,7 @@ scm_val scm_for_each(int argc, ...) {
     scm_val lists[8];
     if (list_count > 8) {
         va_end(args);
-        fprintf(stderr, "for-each: too many lists\n");
-        exit(1);
+        scm_runtime_error("for-each: too many lists\n");
     }
 
     for (int i = 0; i < list_count; i++) {
@@ -2903,8 +2835,7 @@ scm_val scm_for_each(int argc, ...) {
                 break;
             }
             if (!scm_is_pair(lists[i])) {
-                fprintf(stderr, "for-each: improper list\n");
-                exit(1);
+                scm_runtime_error("for-each: improper list\n");
             }
         }
         if (done) break;
@@ -2927,10 +2858,13 @@ scm_val scm_for_each(int argc, ...) {
             case 7: scm_call(proc, 7, call_args[0], call_args[1], call_args[2], call_args[3], call_args[4], call_args[5], call_args[6]); break;
             case 8: scm_call(proc, 8, call_args[0], call_args[1], call_args[2], call_args[3], call_args[4], call_args[5], call_args[6], call_args[7]); break;
             default:
-                fprintf(stderr, "for-each: internal error\n");
-                exit(1);
+                scm_runtime_error("for-each: internal error\n");
         }
     }
 
     return SCM_VOID;
+}
+
+void pscm_write_value(FILE *output, scm_val value) {
+    print_to_port(value, output);
 }

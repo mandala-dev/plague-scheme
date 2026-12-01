@@ -143,10 +143,14 @@ static inline int scm_is_pair(scm_val v) {
     return scm_is_ptr(v) && scm_ptr_type(v) == SCM_TYPE_PAIR;
 }
 
+typedef scm_val (*scm_array_proc_t)(void *data, size_t argc, const scm_val *argv);
+
 // Closure structure
 typedef struct {
     scm_header_t header;
     void *code;           // Function pointer
+    scm_array_proc_t array_proc;
+    void *array_data;
     uint32_t num_free;    // Number of free variables
     scm_val free_vars[];  // Captured variables
 } scm_closure_t;
@@ -381,6 +385,8 @@ typedef scm_val (*scm_closure_func_t)(scm_val closure, ...);
 
 scm_val scm_make_closure(void *code, size_t num_free);
 scm_val scm_call(scm_val closure, size_t argc, ...);
+scm_val scm_make_array_proc(scm_array_proc_t procedure, void *data);
+scm_val scm_call_array(scm_val closure, size_t argc, const scm_val *argv);
 
 // CPS Trampolining support
 // Create a thunk (pending tail call) - returns thunk, does NOT invoke

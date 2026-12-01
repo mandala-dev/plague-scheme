@@ -118,6 +118,12 @@ char *symbol_name(ast_node_t *node) {
 }
 
 void ast_free(ast_node_t *node) {
+    while (node && node->type == AST_PAIR) {
+        ast_node_t *next = node->value.pair.cdr;
+        ast_free(node->value.pair.car);
+        free(node);
+        node = next;
+    }
     if (!node) return;
 
     switch (node->type) {
@@ -126,10 +132,6 @@ void ast_free(ast_node_t *node) {
             break;
         case AST_SYMBOL:
             free(node->value.symbol.name);
-            break;
-        case AST_PAIR:
-            ast_free(node->value.pair.car);
-            ast_free(node->value.pair.cdr);
             break;
         case AST_VECTOR:
             for (size_t i = 0; i < node->value.vector.length; i++) {

@@ -1,0 +1,57 @@
+case	status	diagnostic
+reader-radix	PASS
+reader-datum-comment	FAIL	2:13: invalid datum
+reader-block-comment	FAIL	2:13: invalid datum
+reader-bar-symbol	FAIL	2:32: invalid datum
+reader-dotted	PASS
+reader-sharing	FAIL	2:16: invalid datum
+reader-cycle	FAIL	2:15: invalid datum
+false-only	PASS
+lexical-shadow	PASS
+shared-location	PASS
+let-parallel	PASS
+let-star	PASS
+internal-definitions	PASS
+rest-arguments	PASS
+primitive-as-value	PASS
+apply-rest	FAIL	line 2, column 9: unbound variable apply
+short-circuit	PASS
+cond-arrow	FAIL	line 2, column 9: unbound variable cond
+case-arrow	FAIL	line 2, column 9: unbound variable case
+quasiquote	FAIL	line 0, column 0: unbound variable quasiquote
+do-loop	FAIL	line 2, column 9: unbound variable do
+tail-mutual	FAIL	line 2, column 6: unbound variable letrec
+macro-hygiene	FAIL	line 2, column 6: unbound variable let-syntax
+macro-ellipsis	FAIL	line 2, column 6: unbound variable let-syntax
+values-zero	FAIL	line 2, column 9: unbound variable call-with-values
+values-bind	FAIL	line 2, column 6: unbound variable let-values
+values-sequential	FAIL	line 2, column 6: unbound variable let*-values
+continuation-reentry	FAIL	line 2, column 35: unbound variable call/cc
+wind-exit	FAIL	line 2, column 23: unbound variable call/cc
+parameter-restoration	FAIL	line 2, column 15: unbound variable make-parameter
+guard-object	FAIL	line 2, column 11: unbound variable guard
+continuable	FAIL	line 2, column 14: unbound variable with-exception-handler
+division-sign	FAIL	line 2, column 6: unbound variable let-values
+ties-even	PASS
+integer-sqrt	FAIL	line 2, column 6: unbound variable let-values
+rational-reduction	PASS
+number-roundtrip	FAIL	number->string: wrong number of arguments
+complex-components	FAIL	line 0, column 0: library is unavailable in the embedded evaluator
+inexact-transcendental	FAIL	line 0, column 0: library is unavailable in the embedded evaluator
+pair-mutation	FAIL	line 2, column 28: unbound variable set-cdr!
+cyclic-equality	FAIL	line 2, column 39: unbound variable set-cdr!
+vector-overlap	FAIL	line 2, column 15: unbound variable vector
+bytevector-overlap	FAIL	2:76: invalid datum
+string-copy	FAIL	line 2, column 15: unbound variable string-copy
+utf8-roundtrip	FAIL	line 2, column 16: unbound variable utf8->string
+char-fold	FAIL	line 0, column 0: library is unavailable in the embedded evaluator
+cxr-composition	FAIL	line 0, column 0: library is unavailable in the embedded evaluator
+record-fields	FAIL	line 2, column 14: unbound variable define-record-type
+case-lambda	FAIL	line 0, column 0: library is unavailable in the embedded evaluator
+lazy-memoization	FAIL	line 0, column 0: library is unavailable in the embedded evaluator
+read-eof	FAIL	line 0, column 0: library is unavailable in the embedded evaluator
+write-roundtrip	FAIL	line 0, column 0: library is unavailable in the embedded evaluator
+binary-port	FAIL	line 2, column 15: unbound variable open-output-bytevector
+eval-environment	FAIL	line 0, column 0: library is unavailable in the embedded evaluator
+jiffy-units	FAIL	line 0, column 0: library is unavailable in the embedded evaluator
+feature-selection	FAIL	line 2, column 6: unbound variable cond-expand

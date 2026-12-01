@@ -2,6 +2,7 @@
 # Requires: clang, ninja
 # Optional: Boehm GC (libgc) for garbage collection
 
+builddir = build/ninja
 cc = clang
 cflags = -Wall -Wextra -Wpedantic -std=c99 -g -O2 -Isrc
 cflags_gc = -Wall -Wextra -Wpedantic -std=c99 -g -O2 -Isrc -DPSCM_USE_BOEHM_GC
@@ -29,51 +30,63 @@ rule link_gc
   description = LINK (GC) $out
 
 # Compiler sources
-build src/compiler/memory.o: cc src/compiler/memory.c
-build src/compiler/lexer.o: cc src/compiler/lexer.c
-build src/compiler/parser.o: cc src/compiler/parser.c
-build src/compiler/codegen.o: cc src/compiler/codegen.c
-build src/compiler/macros.o: cc src/compiler/macros.c
-build src/compiler/library.o: cc src/compiler/library.c
-build src/compiler/main.o: cc src/compiler/main.c
+build build/obj/compiler/memory.o: cc src/compiler/memory.c
+build build/obj/compiler/lexer.o: cc src/compiler/lexer.c
+build build/obj/compiler/parser.o: cc src/compiler/parser.c
+build build/obj/compiler/codegen.o: cc src/compiler/codegen.c
+build build/obj/compiler/macros.o: cc src/compiler/macros.c
+build build/obj/compiler/library.o: cc src/compiler/library.c
+build build/obj/compiler/main.o: cc src/compiler/main.c
 
 # Runtime sources (no GC)
-build src/runtime/types.o: cc src/runtime/types.c
-build src/runtime/prims.o: cc src/runtime/prims.c
+build build/obj/runtime/types.o: cc src/runtime/types.c
+build build/obj/runtime/prims.o: cc src/runtime/prims.c
 
 # Runtime sources (with GC)
-build src/runtime/types_gc.o: cc_gc src/runtime/types.c
-build src/runtime/prims_gc.o: cc_gc src/runtime/prims.c
+build build/obj/runtime/types_gc.o: cc_gc src/runtime/types.c
+build build/obj/runtime/prims_gc.o: cc_gc src/runtime/prims.c
 
 # Main compiler executable
-build pscm: link $
-  src/compiler/lexer.o $
-  src/compiler/parser.o $
-  src/compiler/memory.o $
-  src/compiler/codegen.o $
-  src/compiler/macros.o $
-  src/compiler/library.o $
-  src/compiler/main.o $
-  src/runtime/types.o $
-  src/runtime/prims.o
+build build/bin/pscm.exe: link $
+  build/obj/compiler/lexer.o $
+  build/obj/compiler/parser.o $
+  build/obj/compiler/memory.o $
+  build/obj/compiler/codegen.o $
+  build/obj/compiler/macros.o $
+  build/obj/compiler/library.o $
+  build/obj/compiler/main.o $
+  build/obj/runtime/types.o $
+  build/obj/runtime/prims.o
 
-# REPL sources
-build src/repl/repl.o: cc src/repl/repl.c
+# Source evaluator and terminal REPL
+build build/obj/embed/eval.o: cc src/embed/eval.c
+build build/obj/repl/repl.o: cc src/repl/repl.c
 
-# REPL executable
-build pscm-repl: link $
-  src/repl/repl.o $
-  src/compiler/lexer.o $
-  src/compiler/parser.o $
-  src/compiler/memory.o $
-  src/compiler/codegen.o $
-  src/compiler/macros.o $
-  src/compiler/library.o $
-  src/runtime/types.o $
-  src/runtime/prims.o
+build build/bin/pscm-eval.exe: link $
+  build/obj/repl/repl.o $
+  build/obj/embed/eval.o $
+  build/obj/compiler/lexer.o $
+  build/obj/compiler/parser.o $
+  build/obj/compiler/memory.o $
+  build/obj/runtime/types.o $
+  build/obj/runtime/prims.o
+
+build build/bin/pscm-repl.exe: link $
+  build/obj/repl/repl.o $
+  build/obj/embed/eval.o $
+  build/obj/compiler/lexer.o $
+  build/obj/compiler/parser.o $
+  build/obj/compiler/memory.o $
+  build/obj/runtime/types.o $
+  build/obj/runtime/prims.o
 
 # GC-enabled runtime library for user programs
 # Build with: ninja runtime-gc
-build runtime-gc: phony src/runtime/types_gc.o src/runtime/prims_gc.o
+build runtime-gc: phony build/obj/runtime/types_gc.o build/obj/runtime/prims_gc.o
+
+build pscm: phony build/bin/pscm.exe
+build pscm-repl: phony build/bin/pscm-repl.exe
+
+build pscm-eval: phony build/bin/pscm-eval.exe
 
 default pscm

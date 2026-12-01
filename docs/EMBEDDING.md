@@ -1,17 +1,68 @@
 # Plague Scheme Embedding API
 
-This document describes how to embed Scheme code compiled with Plague Scheme (pscm) into C/C++ applications.
+A C or C++ host can evaluate Scheme source in a persistent VM or link Scheme programs compiled to C.
 
-## Overview
+## Persistent source evaluator
 
-Plague Scheme compiles Scheme source code to portable C code. The generated C code can be linked with the runtime library to create standalone executables or embedded into larger applications.
+Link `plague_scheme_embed` and include `embed/eval.h`. Create a VM with
+`pscm_vm_create`. Its borrowed FILE stream receives explicit Scheme output.
+Call `pscm_eval(vm, filename, source, &result, &error)` with a NUL-terminated
+source buffer. Later submissions see earlier definitions and mutations. On
+`PSCM_INCOMPLETE`, append more input and resubmit the accumulated buffer.
+Parsing completes before any form in a submission executes. A runtime
+error preserves earlier effects. Read `error.message` after failure.
+
+Use `pscm_register` to install a named native procedure with minimum and
+maximum arities, function and context pointer. The VM copies the name and
+borrows the context. The callback receives borrowed Scheme arguments,
+checks their types before changing host state, and returns a Scheme value.
+Call `pscm_fail` from C inside the callback to report an error. It unwinds
+to the enclosing API boundary. Release temporary native resources before
+raising an error and keep C++ destructors outside that unwind path.
+
+Use `pscm_lookup` for named values. Use `pscm_retain` on any value,
+including an anonymous closure received by a callback. Check for a null
+handle on allocation failure, call the procedure with `pscm_call` and
+`pscm_value(handle)`, then release the handle with `pscm_release`.
+Use values and handles only with their originating VM. Destroying the VM
+invalidates both. Use `pscm_with_vm` when C needs to construct heap
+arguments with runtime constructors. Run the VM on one host thread.
+
+Set an evaluator step limit with `pscm_vm_set_budget`. The default is
+10,000 steps per outermost call, shared with nested Scheme calls from C.
+Use `pscm_vm_set_interrupt` to poll a host cancellation flag between
+evaluator steps. A nonzero poll result or an exhausted budget returns a
+Scheme error. Native procedures run until they return or raise an error.
+
+Call `pscm_vm_collect(vm)` between submissions or event deliveries to reclaim
+unreachable objects. Retain each Scheme value that C needs across collection,
+including values stored in a native context. A raw `scm_val` in host memory
+does not keep the object alive. Collection returns zero if the VM is active,
+including during native callbacks. The terminal REPL collects after each
+completed or failed submission. An embedding host chooses its own schedule.
+
+The managed heap has a 64 MiB limit per VM.
+The evaluator frees parsed forms after evaluation once all closures using
+them have been reclaimed. `pscm_vm_memory` reports managed heap bytes
+(including allocator headers) and the number of live top-level source forms.
+Parser and host allocations are outside the heap byte count.
+
+[Public interface](../src/embed/eval.h) and [C host and callback example](../tests/embed/test_eval.c)
+
+Build with `ninja pscm-eval pscm-repl`. Run a file with
+`build/bin/pscm-eval.exe script.scm`. Start an interactive session with
+`build/bin/pscm-repl.exe`, or preload definitions with
+`build/bin/pscm-eval.exe --repl script.scm`. The REPL prints expression
+results and continues after errors. Batch mode prints only explicit output.
+
+## Embedding compiled Scheme
 
 ## Quick Start
 
 ### 1. Compile Scheme to C
 
 ```bash
-./pscm myprogram.scm -o myprogram.c
+./build/bin/pscm.exe myprogram.scm -o myprogram.c
 ```
 
 ### 2. Compile and Link
@@ -23,7 +74,7 @@ clang myprogram.c src/runtime/types.c src/runtime/prims.c -Isrc -o myprogram
 Or using the pre-built object files:
 
 ```bash
-clang myprogram.c src/runtime/types.o src/runtime/prims.o -Isrc -o myprogram
+clang myprogram.c build/obj/runtime/types.o build/obj/runtime/prims.o -Isrc -o myprogram
 ```
 
 ## Generated Code Structure
@@ -369,9 +420,9 @@ Compile with:
 clang myapp.c src/runtime/types.c src/runtime/prims.c -Isrc -o myapp
 ```
 
-## Memory Management
+## Memory management for compiled programs
 
-The runtime supports two memory management modes:
+Standalone generated C programs have two allocator options.
 
 ### Without Garbage Collection (Default)
 

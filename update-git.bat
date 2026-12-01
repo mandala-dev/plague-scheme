@@ -3,7 +3,7 @@ setlocal
 pushd "%~dp0" || exit /b 1
 
 git add -A -- . || goto :failed
-git commit -m "Rename Plague Scheme and add SRFI 125 hash tables" -m "Support plain built-in imports, share compiler allocation helpers, and fix GCD and LCM edge cases. Update the embedding guide and add regression coverage." || goto :failed
+git commit -m "Add a persistent Scheme evaluator and reorganize the repository" -m "Expose native bindings, retained callbacks, execution limits and per-VM collection. Add a script runner, an incremental REPL, a counter example and embedding lifecycle tests." -m "Document the embedding API and R7RS-small roadmap. Add the conformance corpus and baseline, move Scheme fixtures under tests/scheme, update CMake and Ninja builds, and remove generated artifacts from version control." || goto :failed
 git push origin main || goto :failed
 
 popd

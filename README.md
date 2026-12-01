@@ -37,7 +37,7 @@ ninja pscm pscm-repl
 
 ```bash
 # Compile Scheme to C
-./pscm program.scm -o program.c
+./build/bin/pscm.exe program.scm -o program.c
 
 # Compile the generated C to executable
 clang program.c src/runtime/types.c src/runtime/prims.c -Isrc -o program
@@ -61,7 +61,7 @@ clang program.c src/runtime/types.c src/runtime/prims.c -Isrc -o program
 ```
 
 ```bash
-./pscm hello.scm -o hello.c
+./build/bin/pscm.exe hello.scm -o hello.c
 clang hello.c src/runtime/types.c src/runtime/prims.c -Isrc -o hello
 ./hello
 # Output: 10! = 3628800
@@ -82,10 +82,10 @@ Options:
 ### Interactive REPL
 
 ```bash
-./pscm-repl
+./build/bin/pscm-repl.exe
 ```
 
-The REPL supports macro expansion testing and expression parsing.
+The REPL evaluates input in a persistent VM. Use `ninja pscm-eval` and `./build/bin/pscm-eval.exe script.scm` to run a multi-form file. Add `--repl` before the filename to continue interactively.
 
 ## Supported R7RS Features
 
@@ -138,29 +138,19 @@ The compiler also provides a small R7RS-large hash-table extension for string-ke
 - `export`, `import`, `begin` clauses
 - Standard library recognition (`(scheme base)`, etc.)
 
-## Project Structure
+## Project structure
 
-```
-plague-scheme/
-├── src/
-│   ├── compiler/       # Compiler implementation
-│   │   ├── lexer.c     # Tokenizer
-│   │   ├── parser.c    # S-expression parser
-│   │   ├── macros.c    # Macro expander
-│   │   ├── codegen.c   # C code generator
-│   │   ├── library.c   # Library system
-│   │   └── main.c      # Compiler entry point
-│   ├── runtime/        # Runtime library
-│   │   ├── types.c     # Value representation, GC
-│   │   └── prims.c     # Primitive operations
-│   └── repl/           # Interactive REPL
-│       └── repl.c
-├── tests/              # Test suite
-├── lib/                # Standard libraries (.sld files)
-├── docs/               # Documentation
-│   └── EMBEDDING.md    # C embedding guide
-└── build.ninja         # Build configuration
-```
+| Location | Contents |
+| --- | --- |
+| `src/compiler/`, `src/repl/` | Scheme-to-C compiler and REPL |
+| `src/runtime/`, `src/embed/` | Runtime and embedded evaluator |
+| `src/stdlib/`, `lib/` | Scheme prelude and library sources |
+| `examples/` | Example programs |
+| `tests/scheme/` | Scheme regression fixtures |
+| `tests/embed/` | C host integration tests |
+| `tests/conformance/` | R7RS test cases and runner |
+| `docs/` | Embedding guide and compatibility roadmap |
+| `build/` | Local executables, objects and test output |
 
 ## Embedding in C/C++
 
@@ -189,7 +179,9 @@ int main(void) {
 
 ## Garbage Collection
 
-By default, memory is allocated but not freed (suitable for scripts). For long-running programs, enable Boehm GC:
+The embedded evaluator has a per-VM tracing collector. A host calls `pscm_vm_collect` between evaluations and retains handles to Scheme values it needs afterward. The terminal REPL collects after each submission. [Embedding guide](docs/EMBEDDING.md)
+
+Standalone programs compiled to C can enable Boehm GC for long-running workloads.
 
 ```bash
 # Install Boehm GC
@@ -242,11 +234,25 @@ Values use a tagged pointer scheme (64-bit):
 
 ## Testing
 
+Run the C embedding test with an out-of-source CMake build:
+
+```bash
+cmake -S . -B build/embed -G Ninja -DCMAKE_C_COMPILER=clang
+cmake --build build/embed
+ctest --test-dir build/embed --output-on-failure
+```
+
+Run a conformance case against the Ninja-built compiler:
+
+```bash
+python tests/conformance/run.py --compiler ./build/bin/pscm.exe --case lexical-shadow
+```
+
 ```bash
 # Run a single test
-./pscm tests/test1.scm -o test.c
-clang test.c src/runtime/types.c src/runtime/prims.c -Isrc -o test
-./test
+./build/bin/pscm.exe tests/scheme/test1.scm -o build/test.c
+clang build/test.c src/runtime/types.c src/runtime/prims.c -Isrc -o build/test
+./build/test
 
 # The test suite covers:
 # - Basic arithmetic
