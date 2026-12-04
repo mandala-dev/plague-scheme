@@ -149,6 +149,13 @@ if(CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR)
                         list(APPEND regression_flags "--cc-arg=${flag}")
                     endforeach()
                 endif()
+                if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+                    set(collection_probe "--cc-arg=${corpus}/compiled-collection.c"
+                        "--cc-arg=-Wl,--wrap=scm_runtime_collect,--wrap=pscm_vm_destroy")
+                endif()
+                add_compiled_suite(compiler_collection compiled_driver.py ${PSCM_TEST_CLANG}
+                    ${regression_flags} ${collection_probe} --expect-line "PASS compiled collection"
+                    "${corpus}/compiled-collection.scm")
                 add_conformance_gate(compiler_regressions "${corpus}/compiler-baseline.tsv"
                     --compiler $<TARGET_FILE:pscm> --cc ${PSCM_TEST_CLANG} ${regression_flags})
                 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")

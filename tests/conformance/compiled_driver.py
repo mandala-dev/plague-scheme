@@ -50,6 +50,7 @@ if __name__ == "__main__":
 
     parser = argparse.ArgumentParser(description=__doc__)
     compiler_options(parser)
+    parser.add_argument("--expect-line", help="require exactly this line on stdout")
     parser.add_argument("source", type=Path)
     options = parser.parse_args()
     if not (options.compiler and options.runtime):
@@ -60,4 +61,6 @@ if __name__ == "__main__":
         result = run_program(options, source)
         sys.stdout.buffer.write(result.stdout)
         sys.stderr.buffer.write(result.stderr)
+        if options.expect_line is not None and result.stdout.splitlines() != [options.expect_line.encode()]:
+            sys.exit(f"Expected output line {options.expect_line!r}, got {result.stdout!r}")
         raise SystemExit(result.returncode)

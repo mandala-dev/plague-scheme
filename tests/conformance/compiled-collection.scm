@@ -1,0 +1,10 @@
+(import (scheme base))
+;; Discard over 195 MiB in a VM with a 64 MiB managed heap limit.
+(define keep (cons (make-string 2048 #\k) (list 42)))
+(let loop ((i 50000))
+  (if (= i 0)
+      (if (and (= (cadr keep) 42) (= (string-length (car keep)) 2048)
+               (char=? (string-ref (car keep) 2047) #\k))
+          (write-string "PASS compiled collection\n")
+          (error "lost live value"))
+      (begin (make-string 4096 #\x) (loop (- i 1)))))
