@@ -53,3 +53,7 @@ erratum	22	compiler_bindings compiler_regressions
 erratum	29	compiler_semantics
 erratum	30	compiler_regressions
 erratum	33	compiler_cli
+semantic	A signaled read error is catchable while ordinary error situations use the implementation diagnostic policy	compiler_semantics compiler_cli
+semantic	Supported numeric and source bounds return a diagnostic to the host	compiler_semantics
+semantic	Conflicting imports leave the host namespace consistent	compiler_libraries compiler_semantics
+semantic	All standard libraries expose exactly their inventoried bindings	compiler_libraries

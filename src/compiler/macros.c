@@ -188,6 +188,11 @@ void macro_alias(macro_env_t *dest, const char *external, macro_env_t *source, c
     dest->macros = alias;
 }
 
+void macro_print_imports(const macro_env_t *env, FILE *out) {
+    for (const macro_def_t *binding = env->macros; binding; binding = binding->next)
+        if (binding->imported || binding->alias) fprintf(out, "%s\n", binding->name);
+}
+
 void macro_defined_names(macro_env_t *scope, macro_export_fn visit, void *context) {
     for (macro_def_t *b = scope->macros; b; b = b->next)
         if (!b->alias && !b->imported) visit(context, b->name, b->variable, b->rules);

@@ -1,5 +1,6 @@
 """Exercise library expansion, initialization and isolation through generated C."""
 import argparse
+import csv
 from pathlib import Path
 import tempfile
 import subprocess
@@ -64,7 +65,20 @@ def main():
         result = run_program(args, program)
         if result.returncode or result.stdout != b"PASS libraries" or result.stderr:
             raise RuntimeError((result.stderr or result.stdout).decode("utf-8", "replace"))
+        inventory = {}
+        with Path(__file__).with_name("exports.tsv").open(encoding="utf-8-sig", newline="") as stream:
+            for row in csv.DictReader(stream, delimiter="\t"):
+                inventory.setdefault(row["library"], []).append(row["identifier"])
+        for library, expected in inventory.items():
+            program.write_text(f"(import (scheme {library}))", encoding="utf-8")
+            result = subprocess.run([args.compiler.resolve(), "--list-imports", program],
+                                    capture_output=True, text=True, check=True, timeout=20)
+            actual = result.stdout.splitlines()
+            if sorted(actual) != sorted(expected):
+                raise RuntimeError(f"{library}: expected {sorted(expected)}, got {sorted(actual)}")
         negative = [
+            ("(import (scheme base) (rename (only (pkg count) n) (n +)))",
+             "conflicting binding: +"),
             ("(import (only (scheme base))) (+ 1 2)", "unbound identifier +"),
             ("(import (only (scheme base) +)) (if #t 1 2)", "unbound identifier if"),
             ("(import (only (pkg count) missing))", "unavailable export"),
