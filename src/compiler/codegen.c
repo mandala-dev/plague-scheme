@@ -82,6 +82,8 @@ void codegen_init(codegen_t *cg, FILE *out, const char *filename) {
     cg->temp_counter = 0;
     cg->lambda_counter = 0;
     cg->cont_counter = 0;
+    cg->evaluator_imports = 0;
+    cg->modules = NULL;
     cg->indent = 1;
     cg->had_error = 0;
     cg->error_message[0] = '\0';
@@ -92,6 +94,25 @@ void codegen_init(codegen_t *cg, FILE *out, const char *filename) {
     cg->in_lambda = 0;
     cg->current_lambda = NULL;
     cg->in_tail_position = 0;
+}
+
+void codegen_destroy(codegen_t *cg) {
+    env_free(cg->env);
+    while (cg->lambdas) {
+        lambda_info_t *lam = cg->lambdas;
+        cg->lambdas = lam->next;
+        for (size_t i = 0; i < lam->num_free; i++) free(lam->free_vars[i]);
+        free(lam->free_vars);
+        free(lam->c_func_name);
+        free(lam);
+    }
+    while (cg->globals) {
+        toplevel_def_t *g = cg->globals;
+        cg->globals = g->next;
+        free(g->c_name);
+        free(g->name);
+        free(g);
+    }
 }
 
 static void codegen_error(codegen_t *cg, const char *message, ast_node_t *node) {
@@ -132,10 +153,40 @@ typedef struct {
 
 extern primitive_t primitives[];
 
+static const char *const evaluator_imports[] = {
+    "eval", "environment", "interaction-environment", "scheme-report-environment", "null-environment",
+    "load", "call-with-port", "call-with-input-file", "call-with-output-file",
+    "with-input-from-file", "with-output-to-file", "vector-map", "string-map", "vector-for-each",
+    "string-for-each", "make-parameter", "command-line", "get-environment-variable",
+    "get-environment-variables", "exit", "emergency-exit", "\xff%parameterize",
+    "current-input-port", "current-output-port", "current-error-port", "\xff%run-control",
+    "call/cc", "call-with-current-continuation", "dynamic-wind", "with-exception-handler",
+    "raise", "raise-continuable", "error", "map", "for-each", "member", "assoc", "read"
+};
+
+static int evaluator_import(const char *name) {
+    if (!strncmp(name, "\xffstd:", 5)) name += 5;
+    for (size_t i = 0; i < sizeof(evaluator_imports) / sizeof(*evaluator_imports); i++)
+        if (!strcmp(evaluator_imports[i], name)) return (int)i;
+    return -1;
+}
+
 // Forward declarations
 static void emit_expr(codegen_t *cg, ast_node_t *expr, const char *result);
 static void emit_expr_tail(codegen_t *cg, ast_node_t *expr, const char *result, int in_tail);
+static void bind_formals(env_t *env, ast_node_t *params) {
+    for (; ast_is_pair(params); params = ast_cdr(params)) {
+        ast_node_t *p = ast_car(params);
+        if (ast_is_symbol(p)) env_add(env, identifier_key(p), "", 1, -1);
+    }
+    if (ast_is_symbol(params)) env_add(env, identifier_key(params), "", 1, -1);
+}
+
 static void collect_free_vars(codegen_t *cg, ast_node_t *expr, env_t *bound, char ***vars, size_t *count, size_t *cap);
+
+static int recursive_binding_form(const char *name) {
+    return !strcmp(name, "letrec") || !strcmp(name, "letrec*");
+}
 
 // Free variable collection
 static void add_free_var(char ***vars, size_t *count, size_t *cap, const char *name) {
@@ -159,7 +210,7 @@ static void collect_free_vars(codegen_t *cg, ast_node_t *expr, env_t *bound, cha
             // If not bound locally, it's a free variable (unless it's a primitive or global)
             if (!is_bound(bound, name)) {
                 // Check if it's a primitive
-                int is_prim = 0;
+                int is_prim = !strncmp(name, "\xffstd:", 5) || evaluator_import(name) >= 0;
                 for (int i = 0; primitives[i].scheme_name; i++) {
                     if (strcmp(primitives[i].scheme_name, name) == 0) {
                         is_prim = 1;
@@ -185,24 +236,20 @@ static void collect_free_vars(codegen_t *cg, ast_node_t *expr, env_t *bound, cha
             if (first && first->type == AST_SYMBOL) {
                 const char *name = identifier_key(first);
                 if (strcmp(name, "quote") == 0) return;
-                if (strcmp(name, "lambda") == 0) {
-                    // Lambda introduces new bindings
-                    ast_node_t *params = ast_car(ast_cdr(expr));
-                    env_t *inner = env_create(bound);
-                    while (ast_is_pair(params)) {
-                        ast_node_t *p = ast_car(params);
-                        if (p->type == AST_SYMBOL) {
-                            env_add(inner, identifier_key(p), "", 1, -1);
-                        }
-                        params = ast_cdr(params);
+                if (!strcmp(name, "lambda") || (!strcmp(name, "case-lambda") &&
+                        !is_bound(bound, name) && !is_bound(cg->env, name))) {
+                    int multi = !strcmp(name, "case-lambda");
+                    ast_node_t *clauses = ast_cdr(expr);
+                    while (ast_is_pair(clauses)) {
+                        ast_node_t *clause = multi ? ast_car(clauses) : clauses;
+                        env_t *inner = env_create(bound);
+                        bind_formals(inner, ast_car(clause));
+                        for (ast_node_t *b = ast_cdr(clause); ast_is_pair(b); b = ast_cdr(b))
+                            collect_free_vars(cg, ast_car(b), inner, vars, count, cap);
+                        env_free(inner);
+                        if (!multi) break;
+                        clauses = ast_cdr(clauses);
                     }
-                    // Collect from body
-                    ast_node_t *body = ast_cdr(ast_cdr(expr));
-                    while (ast_is_pair(body)) {
-                        collect_free_vars(cg, ast_car(body), inner, vars, count, cap);
-                        body = ast_cdr(body);
-                    }
-                    env_free(inner);
                     return;
                 }
                 if (strcmp(name, "let") == 0 || strcmp(name, "let*") == 0) {
@@ -244,6 +291,7 @@ static void collect_free_vars(codegen_t *cg, ast_node_t *expr, env_t *bound, cha
                             }
                             params = ast_cdr(params);
                         }
+                        if (ast_is_symbol(params)) env_add(inner, identifier_key(params), "", 1, -1);
                         ast_node_t *body = ast_cdr(rest);
                         while (ast_is_pair(body)) {
                             collect_free_vars(cg, ast_car(body), inner, vars, count, cap);
@@ -266,7 +314,9 @@ static void collect_free_vars(codegen_t *cg, ast_node_t *expr, env_t *bound, cha
                     }
                     return;
                 }
-                if (strcmp(name, "begin") == 0 || strcmp(name, "and") == 0 || strcmp(name, "or") == 0) {
+                if (strcmp(name, "begin") == 0 ||
+                    ((!strcmp(name, "and") || !strcmp(name, "or")) &&
+                     !is_bound(bound, name) && !is_bound(cg->env, name))) {
                     ast_node_t *body = ast_cdr(expr);
                     while (ast_is_pair(body)) {
                         collect_free_vars(cg, ast_car(body), bound, vars, count, cap);
@@ -274,23 +324,18 @@ static void collect_free_vars(codegen_t *cg, ast_node_t *expr, env_t *bound, cha
                     }
                     return;
                 }
-                if (strcmp(name, "set!") == 0) {
-                    // (set! var value) - collect from value, var is either bound or will error
+                if (!strcmp(name, "set!") || !strcmp(name, "\xffinit!")) {
+                    collect_free_vars(cg, ast_car(ast_cdr(expr)), bound, vars, count, cap);
                     collect_free_vars(cg, ast_car(ast_cdr(ast_cdr(expr))), bound, vars, count, cap);
                     return;
                 }
-                if (!is_bound(cg->env, name) && (strcmp(name, "call/cc") == 0 || strcmp(name, "call-with-current-continuation") == 0)) {
-                    // (call/cc f) - collect from f
-                    collect_free_vars(cg, ast_car(ast_cdr(expr)), bound, vars, count, cap);
-                    return;
-                }
-                if (!is_bound(cg->env, name) && strcmp(name, "call-with-values") == 0) {
+                if (!is_bound(cg->env, name) && (!strcmp(name, "call-with-values") || !strcmp(name, "\xffvalues-call"))) {
                     // (call-with-values producer consumer) - collect from both
                     collect_free_vars(cg, ast_car(ast_cdr(expr)), bound, vars, count, cap);
                     collect_free_vars(cg, ast_car(ast_cdr(ast_cdr(expr))), bound, vars, count, cap);
                     return;
                 }
-                if (strcmp(name, "letrec") == 0) {
+                if (recursive_binding_form(name)) {
                     ast_node_t *bindings = ast_car(ast_cdr(expr));
                     ast_node_t *body = ast_cdr(ast_cdr(expr));
                     env_t *inner = env_create(bound);
@@ -348,18 +393,32 @@ primitive_t primitives[] = {
     // Dynamic-wind
     {"dynamic-wind", "scm_dynamic_wind", 3, 3, 0, NULL},
     // Higher-order functions
-    {"apply", "scm_apply", 2, -1, 1, NULL},
+    {"\xffuninitialized", NULL, 0, 0, 0, NULL},
+    {"apply", NULL, 2, -1, 0, NULL},
+    {"\xffrecord-type", "scm_record_descriptor", 2, 2, 0, NULL},
+    {"\xffrecord-proc", "scm_record_binding", 3, 3, 0, NULL},
+    {"call/cc", NULL, 1, 1, 0, NULL},
+    {"call-with-current-continuation", NULL, 1, 1, 0, NULL},
+    {"force", NULL, 1, 1, 0, NULL},
+    {"\xffpromise", "scm_delay_thunk", 1, 1, 0, NULL},
+    {"\xfflazy", "scm_delay_force_thunk", 1, 1, 0, NULL},
+    {"call-with-values", NULL, 2, 2, 0, NULL},
     {"map", "scm_map", 2, -1, 1, NULL},
     {"for-each", "scm_for_each", 2, -1, 1, NULL},
     {NULL, NULL, 0, 0, 0, NULL}
 };
 
 static primitive_t *find_primitive(const char *name) {
+    if (!strncmp(name, "\xffstd:", 5)) name += 5;
     for (int i = 0; primitives[i].scheme_name; i++) {
         if (strcmp(primitives[i].scheme_name, name) == 0)
             return &primitives[i];
     }
     return NULL;
+}
+
+int codegen_uses_evaluator(const char *name) {
+    return evaluator_import(name) >= 0;
 }
 
 static void emit_c_bytes(FILE *out, const char *bytes, size_t length) {
@@ -521,7 +580,7 @@ static void emit_lambda(codegen_t *cg, ast_node_t *expr, const char *result) {
     }
 
     // Emit closure creation
-    emit_indent(cg); fprintf(out, "%s = scm_make_closure(%s, %zu);\n", result, lam->c_func_name, lam->num_free);
+    emit_indent(cg); fprintf(out, "%s = scm_make_compiled_proc(%s, %zu);\n", result, lam->c_func_name, lam->num_free);
 
     // Fill in captured variables
     for (size_t i = 0; i < lam->num_free; i++) {
@@ -549,6 +608,38 @@ static void emit_lambda(codegen_t *cg, ast_node_t *expr, const char *result) {
             }
         }
     }
+}
+
+// Captures share a Scheme heap location. Uncaptured locals use ordinary C slots.
+static int captured_name(codegen_t *cg, const char *name) {
+    for (lambda_info_t *lam = cg->lambdas; lam; lam = lam->next)
+        for (size_t i = 0; i < lam->num_free; i++)
+            if (!strcmp(name, lam->free_vars[i])) return 1;
+    return 0;
+}
+
+static void bind_local(codegen_t *cg, const char *name, const char *slot) {
+    if (captured_name(cg, name)) {
+        FILE *out = cg->func_out ? cg->func_out : cg->out;
+        emit_indent(cg);
+        fprintf(out, "%s = scm_cons(%s, SCM_NIL);\n", slot, slot);
+    }
+    env_add(cg->env, name, slot, 0, -1);
+}
+
+static void store_value(codegen_t *cg, const char *slot, int boxed, int require_initialized, ast_node_t *value) {
+    FILE *out = cg->func_out ? cg->func_out : cg->out;
+    char *temp = new_temp(cg);
+    emit_indent(cg); fprintf(out, "scm_val %s;\n", temp);
+    emit_expr(cg, value, temp);
+    if (require_initialized) {
+        emit_indent(cg);
+        fprintf(out, boxed ? "scm_initialized(scm_car(%s));\n" : "scm_initialized(%s);\n", slot);
+    }
+    emit_indent(cg);
+    if (boxed) fprintf(out, "scm_set_car(%s, %s);\n", slot, temp);
+    else fprintf(out, "%s = %s;\n", slot, temp);
+    free(temp);
 }
 
 // Emit let expression
@@ -584,7 +675,7 @@ static void emit_let(codegen_t *cg, ast_node_t *expr, const char *result, int in
 
     // Add bindings to environment
     for (size_t i = 0; i < num_bindings; i++) {
-        env_add(cg->env, names[i], temps[i], 0, -1);
+        bind_local(cg, names[i], temps[i]);
     }
 
     // Emit body - last expression inherits tail position
@@ -628,7 +719,7 @@ static void emit_let_star(codegen_t *cg, ast_node_t *expr, const char *result, i
         char *t = new_temp(cg);
         emit_indent(cg); fprintf(out, "scm_val %s;\n", t);
         emit_expr(cg, val, t);
-        env_add(cg->env, identifier_key(var), t, 0, -1);
+        bind_local(cg, identifier_key(var), t);
 
         b = ast_cdr(b);
     }
@@ -667,7 +758,7 @@ static void emit_letrec(codegen_t *cg, ast_node_t *expr, const char *result, int
 
         temps[i] = new_temp(cg);
         emit_indent(cg); fprintf(out, "scm_val %s = SCM_VOID;\n", temps[i]);
-        env_add(cg->env, identifier_key(var), temps[i], 0, -1);
+        bind_local(cg, identifier_key(var), temps[i]);
 
         b = ast_cdr(b);
     }
@@ -677,7 +768,7 @@ static void emit_letrec(codegen_t *cg, ast_node_t *expr, const char *result, int
     for (size_t i = 0; i < num_bindings; i++) {
         ast_node_t *binding = ast_car(b);
         ast_node_t *val = ast_car(ast_cdr(binding));
-        emit_expr(cg, val, temps[i]);
+        store_value(cg, temps[i], captured_name(cg, identifier_key(ast_car(binding))), 0, val);
         b = ast_cdr(b);
     }
 
@@ -705,25 +796,17 @@ static void emit_define(codegen_t *cg, ast_node_t *expr, const char *result) {
     ast_node_t *rest = ast_cdr(expr);
     ast_node_t *second = ast_car(rest);
 
-    if (second->type == AST_PAIR) {
-        // (define (name args...) body) -> (define name (lambda (args...) body))
-        ast_node_t *name_node = ast_car(second);
+    ast_node_t *id = ast_is_pair(second) ? ast_car(second) : second;
+    const char *name = identifier_key(id);
+    toplevel_def_t *global = cg->globals;
+    while (global && strcmp(global->name, name)) global = global->next;
+    if (!global) {
+        codegen_error(cg, "definition has no top-level location", expr);
+        return;
+    }
+    const char *c_name = global->c_name;
+    if (ast_is_pair(second)) {
         ast_node_t *params = ast_cdr(second);
-        ast_node_t *body = ast_cdr(rest);
-
-        const char *name = identifier_key(name_node);
-        char *sane_name = sanitize_name(name);
-        char *c_name = xmalloc(strlen(sane_name) + 8);
-        snprintf(c_name, strlen(sane_name) + 8, "_g_%s", sane_name);
-        free(sane_name);
-
-        // Register global before compiling (for recursion)
-        toplevel_def_t *def = xmalloc(sizeof(toplevel_def_t));
-        def->name = compiler_strdup(name);
-        def->c_name = c_name;
-        def->next = cg->globals;
-        cg->globals = def;
-
         // Find the lambda_info that was created during scanning (match by params pointer)
         lambda_info_t *lam = NULL;
         for (lambda_info_t *l = cg->lambdas; l; l = l->next) {
@@ -739,7 +822,7 @@ static void emit_define(codegen_t *cg, ast_node_t *expr, const char *result) {
         }
 
         // Emit closure creation directly
-        emit_indent(cg); fprintf(out, "%s = scm_make_closure(%s, %zu);\n", c_name, lam->c_func_name, lam->num_free);
+        emit_indent(cg); fprintf(out, "%s = scm_make_compiled_proc(%s, %zu);\n", c_name, lam->c_func_name, lam->num_free);
 
         // Fill in captured variables (similar to emit_lambda)
         for (size_t i = 0; i < lam->num_free; i++) {
@@ -770,20 +853,6 @@ static void emit_define(codegen_t *cg, ast_node_t *expr, const char *result) {
 
         emit_indent(cg); fprintf(out, "%s = SCM_VOID;\n", result);
     } else if (second->type == AST_SYMBOL) {
-        // (define name value)
-        const char *name = identifier_key(second);
-        char *sane_name = sanitize_name(name);
-        char *c_name = xmalloc(strlen(sane_name) + 8);
-        snprintf(c_name, strlen(sane_name) + 8, "_g_%s", sane_name);
-        free(sane_name);
-
-        // Register global
-        toplevel_def_t *def = xmalloc(sizeof(toplevel_def_t));
-        def->name = compiler_strdup(name);
-        def->c_name = c_name;
-        def->next = cg->globals;
-        cg->globals = def;
-
         ast_node_t *val = ast_car(ast_cdr(rest));
         emit_expr(cg, val, c_name);
 
@@ -804,6 +873,58 @@ static void emit_begin(codegen_t *cg, ast_node_t *expr, const char *result, int 
     }
 }
 
+static void emit_short_circuit(codegen_t *cg, ast_node_t *expr, const char *result,
+                               int in_tail, int conjunction) {
+    FILE *out = cg->func_out ? cg->func_out : cg->out;
+    ast_node_t *operands = ast_cdr(expr);
+    int tail_return = in_tail && cg->in_lambda;
+
+    if (ast_is_nil(operands)) {
+        emit_indent(cg);
+        fprintf(out, "%s = %s;\n", result, conjunction ? "SCM_TRUE" : "SCM_FALSE");
+        if (tail_return) {
+            emit_indent(cg);
+            fprintf(out, "return scm_bounce(_k, %s);\n", result);
+        }
+        return;
+    }
+
+    if (ast_is_pair(operands) && ast_is_nil(ast_cdr(operands))) {
+        emit_expr_tail(cg, ast_car(operands), result, in_tail);
+        return;
+    }
+
+    char *value = new_temp(cg);
+    emit_indent(cg); fprintf(out, "do {\n");
+    cg->indent++;
+    emit_indent(cg); fprintf(out, "scm_val %s;\n", value);
+    while (ast_is_pair(operands)) {
+        ast_node_t *next = ast_cdr(operands);
+        if (ast_is_nil(next)) {
+            emit_expr_tail(cg, ast_car(operands), result, in_tail);
+            break;
+        }
+        emit_expr(cg, ast_car(operands), value);
+        emit_indent(cg);
+        fprintf(out, "if (%sscm_is_truthy(%s)) {\n", conjunction ? "!" : "", value);
+        cg->indent++;
+        if (tail_return) {
+            emit_indent(cg); fprintf(out, "return scm_bounce(_k, %s);\n", value);
+        } else {
+            emit_indent(cg); fprintf(out, "%s = %s;\n", result, value);
+            emit_indent(cg); fprintf(out, "break;\n");
+        }
+        cg->indent--;
+        emit_indent(cg); fprintf(out, "}\n");
+        operands = next;
+    }
+    if (!ast_is_pair(operands))
+        codegen_error(cg, "Expected proper operand list for and/or", expr);
+    cg->indent--;
+    emit_indent(cg); fprintf(out, "} while (0);\n");
+    free(value);
+}
+
 // Helper to emit a closure call - either tail (bounce) or non-tail (scm_call)
 static void emit_closure_call(codegen_t *cg, const char *closure_name, char **arg_temps, size_t argc, const char *result, int in_tail) {
     FILE *out = cg->func_out ? cg->func_out : cg->out;
@@ -819,12 +940,14 @@ static void emit_closure_call(codegen_t *cg, const char *closure_name, char **ar
         emit_indent(cg);
         fprintf(out, "return %s;\n", result);
     } else {
-        // Non-tail call: use scm_call which handles CPS internally
         emit_indent(cg);
-        fprintf(out, "%s = scm_call(%s, %zu", result, closure_name, argc);
-        for (size_t i = 0; i < argc; i++) {
-            fprintf(out, ", %s", arg_temps[i]);
-        }
+        fprintf(out, "%s = scm_call_array(%s, %zu, ", result, closure_name, argc);
+        if (argc) {
+            fprintf(out, "(scm_val[]){");
+            for (size_t i = 0; i < argc; i++)
+                fprintf(out, "%s%s", i ? ", " : "", arg_temps[i]);
+            fprintf(out, "}");
+        } else fprintf(out, "NULL");
         fprintf(out, ");\n");
     }
 }
@@ -842,6 +965,10 @@ static void emit_call(codegen_t *cg, ast_node_t *expr, const char *result, int i
 
         if (strcmp(name, "quote") == 0) {
             emit_quoted_datum(cg, ast_car(args), result);
+            if (in_tail && cg->in_lambda) {
+                emit_indent(cg);
+                fprintf(out, "return scm_bounce(_k, %s);\n", result);
+            }
             return;
         }
         if (strcmp(name, "if") == 0) { emit_if(cg, expr, result, in_tail); return; }
@@ -856,58 +983,45 @@ static void emit_call(codegen_t *cg, ast_node_t *expr, const char *result, int i
         }
         if (strcmp(name, "let") == 0) { emit_let(cg, expr, result, in_tail); return; }
         if (strcmp(name, "let*") == 0) { emit_let_star(cg, expr, result, in_tail); return; }
-        if (strcmp(name, "letrec") == 0) { emit_letrec(cg, expr, result, in_tail); return; }
+        if (recursive_binding_form(name)) { emit_letrec(cg, expr, result, in_tail); return; }
         if (strcmp(name, "define") == 0) { emit_define(cg, expr, result); return; }
         if (strcmp(name, "begin") == 0) { emit_begin(cg, expr, result, in_tail); return; }
 
         int shadowed = is_bound(cg->env, name);
         for (toplevel_def_t *g = cg->globals; !shadowed && g; g = g->next)
             shadowed = strcmp(g->name, name) == 0;
-        // call/cc (call-with-current-continuation)
-        // In CPS, this is simple: pass current continuation to f as both its continuation and argument
-        // (call/cc f) => f(_k, _k)
-        if (!shadowed && (strcmp(name, "call/cc") == 0 || strcmp(name, "call-with-current-continuation") == 0)) {
-            if (!cg->in_lambda) {
-                codegen_error(cg, "call/cc can only be used inside a lambda", expr);
-                return;
-            }
-            if (ast_list_length(args) != 1) {
-                codegen_error(cg, "call/cc requires exactly 1 argument", expr);
-                return;
-            }
-
-            // Evaluate the function argument
-            char *func_temp = new_temp(cg);
-            emit_indent(cg); fprintf(out, "scm_val %s;\n", func_temp);
-            emit_expr(cg, ast_car(args), func_temp);
-
-            // Create escape continuation wrapper - when user calls (k v),
-            // it's treated as CPS call k(closure, _k, v), but the wrapper
-            // ignores that _k and bounces to the real escape continuation with v
-            char *escape_temp = new_temp(cg);
-            emit_indent(cg); fprintf(out, "scm_val %s = scm_make_escape_cont(_k);\n", escape_temp);
-
-            if (in_tail) {
-                // Tail position: bounce to f with _k as continuation and wrapped escape as arg
-                emit_indent(cg);
-                fprintf(out, "%s = scm_bounce2(%s, _k, %s);\n", result, func_temp, escape_temp);
-                emit_indent(cg);
-                fprintf(out, "return %s;\n", result);
-            } else {
-                // Non-tail position: call f with wrapped escape continuation
-                // If f returns normally (doesn't call the escape), use scm_call to get result
-                // If f calls the escape continuation, control transfers out via _k
-                emit_indent(cg);
-                fprintf(out, "%s = scm_call(%s, 1, %s);\n", result, func_temp, escape_temp);
-            }
-            free(func_temp);
-            free(escape_temp);
+        if (!shadowed && !strcmp(name, "case-lambda")) {
+            emit_lambda(cg, expr, result);
             return;
         }
-
+        if (!shadowed && (!strcmp(name, "set!") || !strcmp(name, "\xffinit!"))) {
+            if (ast_list_length(args) != 2 || !ast_is_symbol(ast_car(args))) {
+                codegen_error(cg, "set! requires a variable and an expression", expr);
+                return;
+            }
+            const char *target = identifier_key(ast_car(args));
+            binding_t *local = env_lookup(cg->env, target);
+            const char *slot = local ? local->c_name : NULL;
+            for (toplevel_def_t *g = cg->globals; !slot && g; g = g->next)
+                if (!strcmp(g->name, target)) slot = g->c_name;
+            if (!slot) {
+                codegen_error(cg, "set! target is unbound or imported", expr);
+                return;
+            }
+            store_value(cg, slot, local && captured_name(cg, target), !strcmp(name, "set!"), ast_car(ast_cdr(args)));
+            emit_indent(cg); fprintf(out, "%s = SCM_VOID;\n", result);
+            if (in_tail && cg->in_lambda) {
+                emit_indent(cg); fprintf(out, "return scm_bounce(_k, %s);\n", result);
+            }
+            return;
+        }
+        if (!shadowed && (!strcmp(name, "and") || !strcmp(name, "or"))) {
+            emit_short_circuit(cg, expr, result, in_tail, !strcmp(name, "and"));
+            return;
+        }
         // call-with-values - call producer, apply consumer to results
         // (call-with-values producer consumer) => scm_call_with_values(producer, consumer)
-        if (!shadowed && strcmp(name, "call-with-values") == 0) {
+        if (!shadowed && (!strcmp(name, "call-with-values") || !strcmp(name, "\xffvalues-call"))) {
             if (ast_list_length(args) != 2) {
                 codegen_error(cg, "call-with-values requires exactly 2 arguments", expr);
                 return;
@@ -920,20 +1034,17 @@ static void emit_call(codegen_t *cg, ast_node_t *expr, const char *result, int i
             emit_expr(cg, ast_car(ast_cdr(args)), cons_temp);
 
             emit_indent(cg);
-            fprintf(out, "%s = scm_call_with_values(%s, %s);\n", result, prod_temp, cons_temp);
-
-            // In tail position, bounce to continuation with the result
-            if (in_tail && cg->in_lambda) {
-                emit_indent(cg);
-                fprintf(out, "return scm_bounce(_k, %s);\n", result);
-            }
+            if (in_tail && cg->in_lambda)
+                fprintf(out, "return scm_bounce_with_values(%s, %s, _k);\n", prod_temp, cons_temp);
+            else
+                fprintf(out, "%s = scm_call_with_values(%s, %s);\n", result, prod_temp, cons_temp);
             free(prod_temp);
             free(cons_temp);
             return;
         }
 
         primitive_t *prim = find_primitive(name);
-        if (prim && !shadowed) {
+        if (prim && !shadowed && evaluator_import(name) < 0 && (prim->shared_id || prim->c_name)) {
             size_t argc = ast_list_length(args);
             if ((int)argc < prim->min_args) {
                 char msg[128];
@@ -1075,12 +1186,14 @@ static void emit_expr_tail(codegen_t *cg, ast_node_t *expr, const char *result, 
             const char *name = identifier_key(expr);
             binding_t *b = env_lookup(cg->env, name);
             if (b) {
-                emit_indent(cg); fprintf(out, "%s = %s;\n", result, b->c_name);
+                emit_indent(cg);
+                fprintf(out, captured_name(cg, name) ? "%s = scm_initialized(scm_car(%s));\n" :
+                                                       "%s = scm_initialized(%s);\n", result, b->c_name);
             } else {
                 // Check globals
                 for (toplevel_def_t *g = cg->globals; g; g = g->next) {
                     if (strcmp(g->name, name) == 0) {
-                        emit_indent(cg); fprintf(out, "%s = %s;\n", result, g->c_name);
+                        emit_indent(cg); fprintf(out, "%s = scm_initialized(%s);\n", result, g->c_name);
                         if (in_tail && cg->in_lambda) {
                             emit_indent(cg); fprintf(out, "return scm_bounce(_k, %s);\n", result);
                         }
@@ -1088,7 +1201,19 @@ static void emit_expr_tail(codegen_t *cg, ast_node_t *expr, const char *result, 
                     }
                 }
                 primitive_t *prim = find_primitive(name);
-                if (prim && prim->shared_id) {
+                int service = evaluator_import(name);
+                if (service >= 0) {
+                    cg->evaluator_imports |= UINT64_C(1) << service;
+                    emit_indent(cg); fprintf(out, "%s = _service_%d;\n", result, service);
+
+                } else if (!strcmp(name, "\xffuninitialized")) {
+                    emit_indent(cg); fprintf(out, "%s = SCM_UNINITIALIZED;\n", result);
+                } else if (!strcmp(name, "force")) {
+                    emit_indent(cg); fprintf(out, "%s = _force;\n", result);
+                } else if (!strcmp(name, "apply") || !strcmp(name, "call-with-values")) {
+                    emit_indent(cg);
+                    fprintf(out, "%s = %s;\n", result, !strcmp(name, "apply") ? "_apply" : "_call_with_values");
+                } else if (prim && prim->shared_id) {
                     emit_indent(cg);
                     fprintf(out, "%s = scm_builtin_procedure(%s);\n", result, prim->shared_id);
                 } else {
@@ -1125,6 +1250,30 @@ static void emit_expr(codegen_t *cg, ast_node_t *expr, const char *result) {
 // Forward declaration
 static void scan_for_lambdas(codegen_t *cg, ast_node_t *expr);
 
+static void scan_lambda_body(codegen_t *cg, lambda_info_t *lam, ast_node_t *params,
+                             ast_node_t *body, size_t *capacity) {
+    env_t *parameters = env_create(NULL);
+    for (ast_node_t *p = params; !ast_is_nil(p); p = ast_cdr(p)) {
+        ast_node_t *param = ast_is_pair(p) ? ast_car(p) : p;
+        if (!ast_is_symbol(param) || is_bound(parameters, identifier_key(param))) {
+            codegen_error(cg, "expected distinct formal parameter names", lam->ast);
+            env_free(parameters);
+            return;
+        }
+        env_add(parameters, identifier_key(param), "", 1, -1);
+        if (ast_is_symbol(p)) break;
+    }
+    for (ast_node_t *b = body; ast_is_pair(b); b = ast_cdr(b))
+        collect_free_vars(cg, ast_car(b), parameters, &lam->free_vars, &lam->num_free, capacity);
+
+    parameters->parent = cg->env;
+    cg->env = parameters;
+    for (ast_node_t *b = body; ast_is_pair(b); b = ast_cdr(b))
+        scan_for_lambdas(cg, ast_car(b));
+    cg->env = parameters->parent;
+    env_free(parameters);
+}
+
 // Scan an expression tree and collect all lambda info without emitting code
 static void scan_for_lambdas(codegen_t *cg, ast_node_t *expr) {
     if (!expr) return;
@@ -1134,7 +1283,8 @@ static void scan_for_lambdas(codegen_t *cg, ast_node_t *expr) {
         if (first && first->type == AST_SYMBOL) {
             const char *name = identifier_key(first);
             int shorthand = strcmp(name, "define") == 0 && ast_is_pair(ast_car(ast_cdr(expr)));
-            if (shorthand || strcmp(name, "lambda") == 0) {
+            int multi = !strcmp(name, "case-lambda") && !is_bound(cg->env, name);
+            if (multi || shorthand || strcmp(name, "lambda") == 0) {
                 ast_node_t *head = ast_car(ast_cdr(expr));
                 ast_node_t *params = shorthand ? ast_cdr(head) : head;
                 ast_node_t *body = ast_cdr(ast_cdr(expr));
@@ -1142,29 +1292,28 @@ static void scan_for_lambdas(codegen_t *cg, ast_node_t *expr) {
                 lam->id = cg->lambda_counter++;
                 lam->c_func_name = xmalloc(32);
                 snprintf(lam->c_func_name, 32, "_lambda_%d", lam->id);
-                lam->ast = shorthand ? ast_pair(ast_symbol("lambda", 6), ast_pair(params, body)) : expr;
+                lam->ast = expr;
                 lam->params = params;
                 lam->body = body;
+                lam->clauses = multi ? ast_cdr(expr) : NULL;
                 lam->num_free = 0;
                 lam->free_vars = NULL;
                 lam->next = cg->lambdas;
                 cg->lambdas = lam;
 
-                env_t *parameters = env_create(NULL);
-                for (ast_node_t *p = params; ast_is_pair(p); p = ast_cdr(p)) {
-                    ast_node_t *param = ast_car(p);
-                    if (ast_is_symbol(param)) env_add(parameters, identifier_key(param), "", 1, -1);
-                }
                 size_t capacity = 0;
-                for (ast_node_t *b = body; ast_is_pair(b); b = ast_cdr(b))
-                    collect_free_vars(cg, ast_car(b), parameters, &lam->free_vars, &lam->num_free, &capacity);
-
-                parameters->parent = cg->env;
-                cg->env = parameters;
-                for (ast_node_t *b = body; ast_is_pair(b); b = ast_cdr(b))
-                    scan_for_lambdas(cg, ast_car(b));
-                cg->env = parameters->parent;
-                env_free(parameters);
+                if (multi) {
+                    ast_node_t *clauses = ast_cdr(expr);
+                    for (; ast_is_pair(clauses); clauses = ast_cdr(clauses)) {
+                        ast_node_t *clause = ast_car(clauses);
+                        if (!ast_is_pair(clause) || !ast_is_pair(ast_cdr(clause))) {
+                            codegen_error(cg, "invalid case-lambda clause", expr);
+                            return;
+                        }
+                        scan_lambda_body(cg, lam, ast_car(clause), ast_cdr(clause), &capacity);
+                    }
+                    if (!ast_is_nil(clauses)) codegen_error(cg, "expected proper case-lambda clauses", expr);
+                } else scan_lambda_body(cg, lam, params, body, &capacity);
                 return;
             }
             // Handle other special forms
@@ -1183,15 +1332,15 @@ static void scan_for_lambdas(codegen_t *cg, ast_node_t *expr) {
                 scan_for_lambdas(cg, ast_car(ast_cdr(ast_cdr(expr))));
                 return;
             }
-            if (strcmp(name, "set!") == 0) {
+            if (!strcmp(name, "set!") || !strcmp(name, "\xffinit!")) {
                 scan_for_lambdas(cg, ast_car(ast_cdr(ast_cdr(expr))));
                 return;
             }
-            if (strcmp(name, "let") == 0 || strcmp(name, "let*") == 0 || strcmp(name, "letrec") == 0) {
+            if (strcmp(name, "let") == 0 || strcmp(name, "let*") == 0 || recursive_binding_form(name)) {
                 ast_node_t *bindings = ast_car(ast_cdr(expr));
                 env_t *outer = cg->env;
                 env_t *inner = env_create(outer);
-                int recursive = strcmp(name, "letrec") == 0;
+                int recursive = recursive_binding_form(name);
                 int sequential = strcmp(name, "let*") == 0;
                 if (recursive) {
                     for (ast_node_t *b = bindings; ast_is_pair(b); b = ast_cdr(b)) {
@@ -1231,22 +1380,57 @@ static void scan_for_lambdas(codegen_t *cg, ast_node_t *expr) {
     }
 }
 
+static void emit_lambda_clause(codegen_t *cg, ast_node_t *params, ast_node_t *body) {
+    FILE *out = cg->out;
+    size_t num_params = ast_list_length(params);
+    ast_node_t *rest = params;
+    while (ast_is_pair(rest)) rest = ast_cdr(rest);
+    if (ast_is_symbol(rest) && !num_params) fprintf(out, "    {\n");
+    else fprintf(out, "    if (argc %s %zu) {\n", ast_is_symbol(rest) ? ">=" : "==", num_params);
+    env_t *captures = cg->env;
+    cg->env = env_create(captures);
+    cg->indent = 2;
+    ast_node_t *p = params;
+    for (size_t i = 0; ast_is_pair(p); i++, p = ast_cdr(p)) {
+        ast_node_t *param = ast_car(p);
+        if (param->type == AST_SYMBOL) {
+            char arg_name[32];
+            snprintf(arg_name, sizeof(arg_name), "_arg%zu", i);
+            fprintf(out, "        scm_val %s = argv[%zu];\n", arg_name, i);
+            bind_local(cg, identifier_key(param), arg_name);
+        }
+    }
+
+    if (ast_is_symbol(p)) {
+        fprintf(out, "        scm_val _rest = SCM_NIL;\n");
+        fprintf(out, "        for (size_t i = argc; i > %zu; --i) _rest = scm_cons(argv[i-1], _rest);\n", num_params);
+        bind_local(cg, identifier_key(p), "_rest");
+    }
+
+    // Emit body - last expression is in tail position
+    fprintf(out, "        scm_val _result = SCM_VOID;\n");
+
+    while (ast_is_pair(body)) {
+        ast_node_t *next = ast_cdr(body);
+        int is_last = ast_is_nil(next);
+        // Last expression in body is in tail position
+        emit_expr_tail(cg, ast_car(body), "_result", is_last);
+        body = next;
+    }
+
+    // A tail call has already returned its thunk. Other forms can fall through.
+    fprintf(out, "        return scm_bounce(_k, _result);\n    }\n");
+
+    env_free(cg->env);
+    cg->env = captures;
+}
+
 // Emit lambda function definition (CPS style - takes continuation _k)
 static void emit_lambda_def(codegen_t *cg, lambda_info_t *lam) {
     FILE *out = cg->out;
 
-    // Function signature (CPS: add _k parameter after _closure)
-    fprintf(out, "static scm_val %s(scm_val _closure, scm_val _k", lam->c_func_name);
-
-    size_t num_params = 0;
-    ast_node_t *p = lam->params;
-    while (ast_is_pair(p)) { num_params++; p = ast_cdr(p); }
-
-    for (size_t i = 0; i < num_params; i++) {
-        fprintf(out, ", scm_val _arg%zu", i);
-    }
-    fprintf(out, ") {\n");
-
+    fprintf(out, "static scm_val %s(scm_val _closure, scm_val _k, size_t argc, const scm_val *argv) {\n",
+            lam->c_func_name);
     // Create parameter bindings
     env_t *saved_env = cg->env;
     int saved_in_lambda = cg->in_lambda;
@@ -1260,37 +1444,64 @@ static void emit_lambda_def(codegen_t *cg, lambda_info_t *lam) {
         env_add(cg->env, lam->free_vars[i], c_name, 0, (int)i);
     }
 
-    // Add parameters
-    p = lam->params;
-    for (size_t i = 0; ast_is_pair(p); i++, p = ast_cdr(p)) {
-        ast_node_t *param = ast_car(p);
-        if (param->type == AST_SYMBOL) {
-            char arg_name[32];
-            snprintf(arg_name, sizeof(arg_name), "_arg%zu", i);
-            env_add(cg->env, identifier_key(param), arg_name, 1, -1);
+    if (lam->clauses) {
+        for (ast_node_t *c = lam->clauses; ast_is_pair(c); c = ast_cdr(c)) {
+            ast_node_t *clause = ast_car(c);
+            emit_lambda_clause(cg, ast_car(clause), ast_cdr(clause));
         }
-    }
-
-    // Emit body - last expression is in tail position
-    fprintf(out, "    scm_val _result;\n");
-    cg->indent = 1;
-
-    ast_node_t *body = lam->body;
-    while (ast_is_pair(body)) {
-        ast_node_t *next = ast_cdr(body);
-        int is_last = ast_is_nil(next);
-        // Last expression in body is in tail position
-        emit_expr_tail(cg, ast_car(body), "_result", is_last);
-        body = next;
-    }
-
-    // Note: The return statement is now emitted by emit_expr_tail when in_tail=1
-    // But we need a fallback for empty bodies (shouldn't happen in practice)
-    fprintf(out, "}\n\n");
+    } else emit_lambda_clause(cg, lam->params, lam->body);
+    fprintf(out, "    scm_runtime_error(\"wrong number of arguments\");\n}\n\n");
 
     env_free(cg->env);
     cg->env = saved_env;
     cg->in_lambda = saved_in_lambda;
+}
+
+static void emit_module_images(codegen_t *cg) {
+    size_t index = 0;
+    for (const module_image_t *lib = cg->modules; lib; lib = lib->next, index++) {
+        size_t ordinal = 0;
+        for (const module_syntax_t *s = lib->syntax; s; s = s->next, ordinal++) {
+            fprintf(cg->out, "    static const pscm_compiled_key keys_%zu_%zu[] = {\n", index, ordinal);
+            for (const module_key_t *key = s->keys; key; key = key->next) {
+                fprintf(cg->out, "        {%zu, ", key->index);
+                emit_c_bytes(cg->out, key->key, strlen(key->key));
+                fprintf(cg->out, "},\n");
+            }
+            fprintf(cg->out, "        {0, NULL}\n    };\n");
+        }
+        fprintf(cg->out, "    static const pscm_compiled_syntax syntax_%zu[] = {\n", index);
+        ordinal = 0;
+        for (const module_syntax_t *s = lib->syntax; s; s = s->next, ordinal++) {
+            fprintf(cg->out, "        {");
+            emit_c_bytes(cg->out, s->name, strlen(s->name));
+            fprintf(cg->out, ", keys_%zu_%zu},\n", index, ordinal);
+        }
+        fprintf(cg->out, "        {NULL, NULL}\n    };\n");
+        fprintf(cg->out, "    static const pscm_compiled_slot slots_%zu[] = {\n", index);
+        for (const module_slot_t *s = lib->slots; s; s = s->next) {
+            toplevel_def_t *g = cg->globals;
+            while (g && strcmp(g->name, s->key)) g = g->next;
+            if (!g) {
+                codegen_error(cg, "missing compiled library location", NULL);
+                return;
+            }
+            fprintf(cg->out, "        {");
+            emit_c_bytes(cg->out, s->name, strlen(s->name));
+            fprintf(cg->out, ", &%s},\n", g->c_name);
+        }
+        fprintf(cg->out, "        {NULL, NULL}\n    };\n");
+    }
+    fprintf(cg->out, "    static const pscm_compiled_library modules[] = {\n");
+    index = 0;
+    for (const module_image_t *lib = cg->modules; lib; lib = lib->next, index++) {
+        fprintf(cg->out, "        {");
+        emit_c_bytes(cg->out, lib->declaration, strlen(lib->declaration));
+        fprintf(cg->out, ", ");
+        emit_c_bytes(cg->out, lib->filename, strlen(lib->filename));
+        fprintf(cg->out, ", slots_%zu, syntax_%zu},\n", index, index);
+    }
+    fprintf(cg->out, "        {NULL, NULL, NULL, NULL}\n    };\n");
 }
 
 // Emit program
@@ -1344,9 +1555,11 @@ void codegen_emit_program(codegen_t *cg, ast_node_t **exprs, size_t count) {
     }
 
     // Emit includes
-    fprintf(cg->out, "#include \"runtime/types.h\"\n");
+    fprintf(cg->out, "#include \"runtime/types.h\"\n#include \"runtime/session.h\"\n#include \"runtime/promise.h\"\n#include \"runtime/record.h\"\n");
     fprintf(cg->out, "#include <math.h>\n#include \"runtime/prims.h\"\n");
     fprintf(cg->out, "#include <stdio.h>\n\n");
+
+    fprintf(cg->out, "static scm_val _apply, _call_with_values, _force;\n");
 
     // Emit forward declarations for globals
     for (toplevel_def_t *g = cg->globals; g; g = g->next) {
@@ -1356,13 +1569,7 @@ void codegen_emit_program(codegen_t *cg, ast_node_t **exprs, size_t count) {
 
     // Emit forward declarations for all lambdas (CPS style with _k parameter)
     for (lambda_info_t *lam = cg->lambdas; lam; lam = lam->next) {
-        size_t num_params = 0;
-        for (ast_node_t *p = lam->params; ast_is_pair(p); p = ast_cdr(p)) num_params++;
-        fprintf(cg->out, "static scm_val %s(scm_val _closure, scm_val _k", lam->c_func_name);
-        for (size_t i = 0; i < num_params; i++) {
-            fprintf(cg->out, ", scm_val _arg%zu", i);
-        }
-        fprintf(cg->out, ");\n");
+        fprintf(cg->out, "static scm_val %s(scm_val, scm_val, size_t, const scm_val *);\n", lam->c_func_name);
     }
     if (cg->lambdas) fprintf(cg->out, "\n");
 
@@ -1386,13 +1593,6 @@ void codegen_emit_program(codegen_t *cg, ast_node_t **exprs, size_t count) {
         return;
     }
 
-    // Preserve the driver's existing empty-result display. Unpack multiple values for output.
-    fputs("\n    size_t count = scm_values_count(_result);\n"
-          "    if (!count) { scm_print(SCM_VOID); putchar('\\n'); }\n"
-          "    for (size_t i = 0; i < count; i++) {\n"
-          "        scm_val value; scm_values_ref(_result, i, &value);\n"
-          "        scm_print(value); putchar('\\n');\n"
-          "    }\n", cg->func_out);
     fprintf(cg->func_out, "}\n\n");
 
     // Save and clear func_out so lambda body code goes to cg->out
@@ -1436,13 +1636,31 @@ void codegen_emit_program(codegen_t *cg, ast_node_t **exprs, size_t count) {
     fclose(cg->func_out);
     cg->func_out = NULL;
 
-    // Emit main function
-    fprintf(cg->out, "int main(void) {\n");
-    fprintf(cg->out, "    scm_init();\n");
-    fprintf(cg->out, "    _run_main();\n");
-    fprintf(cg->out, "    scm_shutdown();\n");
-    fprintf(cg->out, "    return 0;\n");
-    fprintf(cg->out, "}\n");
+    fprintf(cg->out, "static void _run_program(void) {\n");
+    fprintf(cg->out, "    _force = scm_make_compiled_proc(scm_compiled_force, 0);\n");
+    fprintf(cg->out, "    _apply = scm_make_compiled_proc(scm_compiled_apply, 0);\n");
+    fprintf(cg->out, "    _call_with_values = scm_make_compiled_proc(scm_compiled_call_with_values, 0);\n");
+    fprintf(cg->out, "    _run_main();\n}\n");
+    if (cg->evaluator_imports) {
+        fprintf(final_out, "#include \"embed/compiled.h\"\n");
+        fprintf(cg->out, "int main(int argc, char **argv) {\n    (void)argc;\n");
+        fprintf(cg->out, "    static const pscm_compiled_import imports[] = {\n");
+        for (size_t i = 0; i < sizeof(evaluator_imports) / sizeof(*evaluator_imports); i++) {
+            if (!(cg->evaluator_imports & (UINT64_C(1) << i))) continue;
+            fprintf(final_out, "static scm_val _service_%zu;\n", i);
+            fprintf(cg->out, "        {\"%s\", &_service_%zu},\n", evaluator_imports[i][0] == (char)0xff ? evaluator_imports[i] + 1 : evaluator_imports[i], i);
+        }
+        fprintf(cg->out, "        {NULL, NULL}\n    };\n");
+        emit_module_images(cg);
+        fprintf(cg->out, "    static scm_val *const roots[] = {&_apply, &_force, &_call_with_values, ");
+        for (toplevel_def_t *g = cg->globals; g; g = g->next)
+            fprintf(cg->out, "&%s, ", g->c_name);
+        for (size_t i = 0; i < sizeof(evaluator_imports) / sizeof(*evaluator_imports); i++)
+            if (cg->evaluator_imports & (UINT64_C(1) << i)) fprintf(cg->out, "&_service_%zu, ", i);
+        fprintf(cg->out, "NULL};\n    return pscm_run_compiled(argv, imports, roots, modules, _run_program);\n}\n");
+    } else {
+        fprintf(cg->out, "int main(void) {\n    scm_init();\n    _run_program();\n    scm_shutdown();\n    return 0;\n}\n");
+    }
 
     // Copy buffered output to final destination
     FILE *temp_out = cg->out;

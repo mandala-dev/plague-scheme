@@ -67,6 +67,9 @@ typedef uint64_t scm_val;
 #define SCM_VOID         ((scm_val)0xDULL)
 #define SCM_EOF          ((scm_val)0x11ULL)
 
+#define SCM_UNINITIALIZED ((scm_val)0x15ULL)
+scm_val scm_initialized(scm_val value);
+
 // Fixnum operations
 #define SCM_FIXNUM_MAX   ((int64_t)0x3FFFFFFFFFFFFFFFLL)
 #define SCM_FIXNUM_MIN   ((int64_t)-0x4000000000000000LL)
@@ -114,7 +117,7 @@ static inline int scm_is_truthy(scm_val v) {
 
 // Pointer operations
 static inline int scm_is_ptr(scm_val v) {
-    return (v & 1) == 1 && v > SCM_EOF;
+    return (v & 1) == 1 && v > SCM_UNINITIALIZED;
 }
 
 // Heap object header
@@ -154,11 +157,14 @@ static inline int scm_is_pair(scm_val v) {
 
 typedef scm_val (*scm_array_proc_t)(void *data, size_t argc, const scm_val *argv);
 
+typedef scm_val (*scm_compiled_proc_t)(scm_val self, scm_val continuation, size_t argc, const scm_val *argv);
+
 // Closure structure
 typedef struct {
     scm_header_t header;
     void *code;           // Function pointer
     scm_array_proc_t array_proc;
+    scm_compiled_proc_t compiled_proc;
     void *array_data;
     uint32_t num_free;    // Number of free variables
     scm_val free_vars[];  // Captured variables
@@ -169,12 +175,11 @@ static inline int scm_is_closure(scm_val v) {
 }
 
 // Thunk structure - represents a pending tail call for trampolining
-#define SCM_THUNK_MAX_ARGS 16
 typedef struct {
     scm_header_t header;
     scm_val closure;                   // Closure to call
-    uint8_t argc;                      // Number of arguments
-    scm_val args[SCM_THUNK_MAX_ARGS];  // Arguments (first is continuation k)
+    size_t argc;
+    scm_val args[];                    // Arguments (first is continuation k)
 } scm_thunk_t;
 
 static inline int scm_is_thunk(scm_val v) {
@@ -435,6 +440,7 @@ scm_val scm_intern(const char *name, size_t len);
 typedef scm_val (*scm_closure_func_t)(scm_val closure, ...);
 
 scm_val scm_make_closure(void *code, size_t num_free);
+scm_val scm_make_compiled_proc(scm_compiled_proc_t code, size_t num_free);
 scm_val scm_call(scm_val closure, size_t argc, ...);
 scm_val scm_make_array_proc(scm_array_proc_t procedure, void *data);
 scm_val scm_call_array(scm_val closure, size_t argc, const scm_val *argv);
@@ -444,6 +450,7 @@ scm_val scm_call_array(scm_val closure, size_t argc, const scm_val *argv);
 scm_val scm_bounce(scm_val closure, scm_val arg0);
 scm_val scm_bounce2(scm_val closure, scm_val arg0, scm_val arg1);
 scm_val scm_bounce3(scm_val closure, scm_val arg0, scm_val arg1, scm_val arg2);
+scm_val scm_bounce_call(scm_val closure, scm_val continuation, size_t argc, const scm_val *argv);
 scm_val scm_bounce_n(scm_val closure, size_t argc, ...);
 
 // Invoke a closure directly (used by trampoline)
@@ -463,6 +470,8 @@ size_t scm_values_count(scm_val result);
 // Returns zero for an out-of-range index. Heap values are borrowed.
 int scm_values_ref(scm_val result, size_t index, scm_val *value);
 // Call-with-values: call producer, then apply consumer to the result(s)
+scm_val scm_identity_cont(void);
+scm_val scm_bounce_with_values(scm_val producer, scm_val consumer, scm_val continuation);
 scm_val scm_call_with_values(scm_val producer, scm_val consumer);
 
 #ifdef __cplusplus

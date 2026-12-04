@@ -4,7 +4,7 @@ from fractions import Fraction
 from math import gcd, isqrt
 from pathlib import Path
 import random
-import subprocess
+from compiled_driver import compiler_options, check_driver, run_program
 import tempfile
 
 
@@ -77,13 +77,14 @@ def graph(rng):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("runner", type=Path)
+    parser.add_argument("runner", type=Path, nargs="?")
+    compiler_options(parser)
     parser.add_argument("--seed", type=int, default=7000)
     parser.add_argument("--count", type=int, default=96)
     args = parser.parse_args()
     if args.count < 1:
         parser.error("--count must be positive")
-    runner = args.runner.resolve()
+    check_driver(parser, args)
     arithmetic_count = 0
     with tempfile.TemporaryDirectory(prefix="plague-generated-") as work:
         program = Path(work) / "generated.scm"
@@ -102,8 +103,7 @@ def main():
             forms.extend(f"(check {expr} {value})" for expr, value in checks)
             forms.extend([f"(check {graph_expr} #t)", '(write-string "PASS")'])
             program.write_text("\n".join(forms), encoding="utf-8")
-            run = subprocess.run([runner, "--steps", "200000", program], cwd=work,
-                                 capture_output=True, timeout=15)
+            run = run_program(args, program, runner_args=("--steps", "200000"), timeout=30)
             if run.returncode or run.stdout != b"PASS" or run.stderr:
                 print(f"Seed {seed}: {(run.stderr or run.stdout).decode('utf-8', 'replace')}")
                 return 1

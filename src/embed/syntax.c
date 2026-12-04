@@ -95,15 +95,11 @@ static int auxiliary(void *data, ast_node_t *id, const char *name) {
     return b && b->syntax && !strcmp(b->syntax, name);
 }
 
-static int number_equal(ast_node_t *a, ast_node_t *b) {
-    return scm_eqv(scm_datum_value(a), scm_datum_value(b)) == SCM_TRUE;
-}
-
 static scm_val expand(void *data, size_t argc, const scm_val *argv) {
     (void)argc; (void)argv;
     invocation_t *call = data;
     const char *error = NULL;
-    syntax_context_t context = {call, introduce, same_identifier, auxiliary, number_equal};
+    syntax_context_t context = {call, introduce, same_identifier, auxiliary};
     ast_node_t *expanded = syntax_apply(&call->output->expansion, context, call->macro->rules, call->use, &error);
     if (error) pscm_eval_error(call->use, error);
     call->expanded = expanded;

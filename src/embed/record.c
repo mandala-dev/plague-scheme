@@ -1,67 +1,11 @@
 #include "internal.h"
+#include "runtime/record.h"
 #include <string.h>
-
-typedef struct {
-    scm_header_t header;
-    size_t fields, arity;
-    size_t order[];
-} record_type_t;
-
-typedef struct {
-    scm_header_t header;
-    record_type_t *type;
-    scm_val values[];
-} record_t;
-
-typedef enum { CONSTRUCT, PREDICATE, ACCESS, MUTATE } record_operation_t;
-typedef struct {
-    record_type_t *type;
-    record_operation_t op;
-    size_t field;
-} record_proc_t;
-
-static void trace_record(scm_marker_t *marker, void *data) {
-    record_t *r = data;
-    scm_mark_pointer(marker, r->type);
-    for (size_t i = 0; i < r->type->fields; i++)
-        scm_mark_value(marker, r->values[i]);
-}
-
-static void trace_proc(scm_marker_t *marker, void *data) {
-    scm_mark_pointer(marker, ((record_proc_t *)data)->type);
-}
-
-static scm_val record_call(void *data, size_t argc, const scm_val *argv) {
-    record_proc_t *p = data;
-    record_type_t *t = p->type;
-    if (p->op == CONSTRUCT) {
-        if (argc != t->arity) scm_runtime_error("record constructor: wrong arity");
-        size_t bytes = sizeof(record_t) + t->fields * sizeof(scm_val);
-        record_t *r = scm_session_object(bytes, trace_record, NULL);
-        r->header = (scm_header_t){.type = SCM_TYPE_RECORD, .size = (uint32_t)bytes};
-        r->type = t;
-        for (size_t i = 0; i < t->fields; i++)
-            r->values[i] = SCM_VOID;
-        for (size_t i = 0; i < argc; i++)
-            r->values[t->order[i]] = argv[i];
-        return scm_from_ptr(r);
-    }
-    if (argc != (p->op == MUTATE ? 2u : 1u)) scm_runtime_error("record procedure: wrong arity");
-    record_t *r =
-        scm_is_ptr(argv[0]) && scm_ptr_type(argv[0]) == SCM_TYPE_RECORD ? scm_to_ptr(argv[0]) : NULL;
-    if (p->op == PREDICATE) return r && r->type == t ? SCM_TRUE : SCM_FALSE;
-    if (!r || r->type != t) scm_runtime_error("record procedure: wrong record type");
-    if (p->op == ACCESS) return r->values[p->field];
-    r->values[p->field] = argv[1];
-    return SCM_VOID;
-}
 
 static void bind_proc(environment_t *env, ast_node_t *name, record_type_t *t, record_operation_t op,
                       size_t field) {
     if (pscm_find_binding(env, identifier_key(name))) pscm_eval_error(name, "duplicate record binding");
-    record_proc_t *p = scm_session_object(sizeof(*p), trace_proc, NULL);
-    *p = (record_proc_t){t, op, field};
-    pscm_define(env, identifier_key(name), pscm_managed_procedure(record_call, p));
+    pscm_define(env, identifier_key(name), scm_record_operation(t, op, field));
 }
 
 static size_t field_index(ast_node_t *fields, ast_node_t *name) {
@@ -91,11 +35,7 @@ void pscm_define_record(environment_t *env, ast_node_t *args) {
         for (ast_node_t *p = field; ast_is_pair(p); p = ast_cdr(p))
             if (!ast_is_symbol(ast_car(p))) pscm_eval_error(field, "expected a record identifier");
     }
-    size_t bytes = sizeof(record_type_t) + arity * sizeof(size_t);
-    record_type_t *t = scm_session_alloc(bytes);
-    t->header = (scm_header_t){.type = SCM_TYPE_RECORD_TYPE, .size = (uint32_t)bytes};
-    t->fields = field_count;
-    t->arity = arity;
+    record_type_t *t = scm_new_record_type(field_count, arity);
     size_t i = 0;
     for (ast_node_t *l = ast_cdr(ctor); ast_is_pair(l); l = ast_cdr(l), i++) {
         ast_node_t *id = ast_car(l);

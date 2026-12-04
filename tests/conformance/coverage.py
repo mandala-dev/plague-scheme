@@ -94,10 +94,42 @@ def inventory():
     return matrix, gates, compiled
 
 
+def compiler_evidence(matrix):
+    items = {(kind, key) for kind, key, *_ in matrix}
+    cmake = (ROOT / "CMakeLists.txt").read_text()
+    gates = set(re.findall(r"add_(?:compiled_suite|conformance_gate)\((compiler_\w+)", cmake))
+    evidence = {}
+    for row in rows("compiler-evidence.tsv"):
+        key = (row["kind"], row["id"])
+        tests = row["gates"].split()
+        require(key in items and key not in evidence, f"unknown or duplicate compiler row {key}")
+        require(bool(tests) and set(tests) <= gates, f"unknown compiler gate for {key}")
+        evidence[key] = tests
+    return evidence
+
+
+def compiler_status(tokens, gates, actual, compiled):
+    equivalents = {
+        "evaluator_bindings": "compiler_bindings",
+        "evaluator_generated": "compiler_generated",
+        "evaluator_chibi": "compiler_chibi",
+        "evaluator_optional_arguments": "compiler_optional_arguments",
+    }
+    results = set()
+    for token in tokens:
+        if token in compiled:
+            gate = "compiler_regressions" if compiled[token]["status"] == "PASS" else None
+        else:
+            gate = equivalents.get(gates[token])
+        results.add(actual.get(gate, "unmeasured"))
+    return ",".join(sorted(results))
+
+
 def fingerprint():
     digest = hashlib.sha256()
     files = [ROOT / f for f in ("CMakeLists.txt", "build.ninja", "tools/generate_unicode.py",
-                                "tools/qualify-windows.ps1", ".github/workflows/windows-evaluator.yml")]
+                                "tools/qualify-windows.ps1", ".github/workflows/windows-evaluator.yml",
+                                "tools/qualify-linux.sh", ".github/workflows/linux-evaluator.yml")]
     for folder in ("src", "tests"):
         files.extend(p for p in (ROOT / folder).rglob("*")
                      if p.is_file() and "__pycache__" not in p.parts)
@@ -112,9 +144,10 @@ def main():
     parser.add_argument("--ctest-junit", type=Path)
     parser.add_argument("--output", type=Path)
     parser.add_argument("--require-pass", action="store_true",
-                        help="fail if any Windows evaluator gate is missing, skipped or failed")
+                        help="fail if any evaluator gate is missing, skipped or failed")
     args = parser.parse_args()
     matrix, gates, compiled = inventory()
+    overrides = compiler_evidence(matrix)
     actual = {}
     if args.ctest_junit:
         for test in ET.parse(args.ctest_junit).iter("testcase"):
@@ -129,14 +162,19 @@ def main():
         with args.output.open("w", encoding="utf-8", newline="") as stream:
             writer = csv.writer(stream, delimiter="\t", lineterminator="\n", quoting=csv.QUOTE_MINIMAL)
             writer.writerow(("kind", "id", "section", "library", "oracle", "observation",
-                             "evidence", "evaluator", "compiler_baseline"))
+                             "evidence", "evaluator", "compiler_baseline", "compiler", "compiler_gates"))
             for kind, key, section, lib, oracle, obs, evidence in matrix:
                 status = "n/a"
                 if evidence != "-":
                     results = {actual.get(gates[t], "unmeasured") for t in evidence.split()}
                     status = ",".join(sorted(results))
                 compiler = compiled[key]["status"] if kind == "portable" else "unmeasured"
-                writer.writerow((kind, key, section, lib, oracle, obs, evidence, status, compiler))
+                measured = "n/a" if evidence == "-" else compiler_status(evidence.split(), gates, actual, compiled)
+                tests = overrides.get((kind, key))
+                if tests:
+                    measured = ",".join(sorted({actual.get(test, "unmeasured") for test in tests}))
+                writer.writerow((kind, key, section, lib, oracle, obs, evidence, status, compiler, measured,
+                                 " ".join(tests or ())))
     print(", ".join(f"{n} {k}" for k, n in Counter(r[0] for r in matrix).items()))
     print("Source and test SHA-256", fingerprint())
 

@@ -1,0 +1,29 @@
+name: Linux evaluator
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 3 * * *'
+
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        configuration: [Debug, Release, Sanitized]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and run the Linux suite
+        run: ./tools/qualify-linux.sh ${{ matrix.configuration }}
+      - name: Save qualification evidence
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: linux-${{ matrix.configuration }}
+          path: |
+            build/linux-${{ matrix.configuration }}/results.xml
+            build/linux-${{ matrix.configuration }}/binding-results.tsv
+            build/linux-${{ matrix.configuration }}/compiler-binding-results.tsv
+            build/linux-${{ matrix.configuration }}/coverage.tsv

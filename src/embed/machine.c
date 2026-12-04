@@ -1,6 +1,7 @@
 #include "internal.h"
 #include "compiler/features.h"
 #include "runtime/prims.h"
+#include "runtime/promise.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -11,7 +12,7 @@ typedef enum {
     CASE_LAMBDA,
     EVAL_DATUM,
     LOAD_FILE,
-    CALL_PORT,
+    CALL_PORT, RUN_COMPILED,
     APPLY,
     CALL_CC,
     RESUME,
@@ -21,7 +22,7 @@ typedef enum {
     RAISE,
     RAISE_CONTINUABLE,
     ERROR_PROC,
-    MAKE_PARAMETER,
+    MAKE_PARAMETER, BIND_PARAMETERS,
     PARAMETER,
     GUARD_HANDLER,
     MAP,
@@ -32,9 +33,7 @@ typedef enum {
     STRING_EACH,
     MEMBER,
     ASSOC,
-    FORCE,
-    MAKE_PROMISE,
-    PROMISE_P
+    FORCE
 } operation_t;
 typedef struct snapshot snapshot_t;
 typedef struct {
@@ -73,12 +72,12 @@ typedef enum {
     PRODUCED,
     ENTER_WIND,
     LEAVE_EXTENT,
-    RETURN_VALUE,
+    RETURN_VALUE, COMPILED_RETURN,
     SECONDARY,
     CONVERTED,
     PARAM_NAME,
     PARAM_VALUE,
-    PARAM_CONVERTED,
+    PARAM_CONVERTED, COMPILED_PARAM_CONVERTED,
     TRANSFER,
     REENTER,
     GUARD_CLAUSES,
@@ -152,7 +151,7 @@ struct snapshot {
     frame_t frames[];
 };
 
-typedef enum { EVAL, INVOKE, RETURN } action_t;
+typedef enum { EVAL, INVOKE, RETURN, COMPILED_STEP } action_t;
 typedef struct {
     pscm_vm *vm;
     frame_t *frames;
@@ -167,6 +166,7 @@ typedef struct {
     size_t argc;
     callable_t *direct;
     int recovering;
+    int compiled_program;
     scm_val condition;
     const char *diagnostic;
     extent_t *base;
@@ -672,33 +672,6 @@ static void clauses(machine_t *m, ast_node_t *rest, scm_val retry, scm_val objec
 }
 
 static void parameters(machine_t *m, ast_node_t *args);
-typedef enum { DELAYED, LAZY, READY, FORWARD } promise_state_t;
-typedef struct {
-    scm_header_t header;
-    promise_state_t state;
-    scm_val content;
-} promise_t;
-
-static int is_promise(scm_val v) { return scm_is_ptr(v) && scm_ptr_type(v) == SCM_TYPE_PROMISE; }
-static void trace_promise(scm_marker_t *mark, void *data) {
-    scm_mark_value(mark, ((promise_t *)data)->content);
-}
-static scm_val make_promise(promise_state_t state, scm_val v) {
-    promise_t *p = scm_session_object(sizeof(*p), trace_promise, NULL);
-    p->header = (scm_header_t){.type = SCM_TYPE_PROMISE, .size = sizeof(*p)};
-    p->state = state;
-    p->content = v;
-    return scm_from_ptr(p);
-}
-
-static promise_t *promise_root(scm_val v) {
-    promise_t *first = scm_to_ptr(v), *p = first;
-    while (p->state == FORWARD)
-        p = scm_to_ptr(p->content);
-    if (first != p) first->content = scm_from_ptr(p);
-    return p;
-}
-
 static void evaluate(machine_t *m) {
     tick(m->vm);
     ast_node_t *node = ast_syntax_node(m->node);
@@ -720,7 +693,7 @@ static void evaluate(machine_t *m) {
             pscm_eval_error(node, "expected a value, found syntax");
         if (b->uninitialized)
             pscm_eval_error(node, "reference to uninitialized recursive binding");
-        deliver(m, b->value);
+        deliver(m, b->compiled_slot ? scm_initialized(*b->compiled_slot) : b->value);
         return;
     }
     if (!ast_is_pair(node)) {
@@ -802,7 +775,7 @@ static void evaluate(machine_t *m) {
         if (n != 1)
             pscm_eval_error(node, "delay expects one expression");
         scm_val thunk = procedure(m, ast_cdr(args), args);
-        deliver(m, make_promise(!strcmp(k, "delay") ? DELAYED : LAZY, thunk));
+        deliver(m, scm_new_promise(!strcmp(k, "delay") ? SCM_PROMISE_DELAYED : SCM_PROMISE_LAZY, thunk));
     } else if (!strcmp(k, "define-record-type")) {
         pscm_define_record(m->env, args);
         deliver(m, SCM_VOID);
@@ -1015,6 +988,22 @@ static void parameters(machine_t *m, ast_node_t *args) {
     eval(m, m->env, ast_car(ast_car(specs)));
 }
 
+static extent_t *parameter_extent(machine_t *m, scm_val bindings) {
+    extent_t *e = new_extent(m);
+    e->parameters = bindings;
+    for (scm_val items = e->parameters; scm_is_pair(items); items = scm_cdr(items)) {
+        scm_val pair = scm_car(items);
+        for (int i = 0; i < 3; i++)
+            if (scm_car(pair) == m->vm->port_parameters[i]) {
+                scm_val port = scm_cdr(pair);
+                if (!(i ? scm_is_output_port(port) : scm_is_input_port(port)))
+                    scm_runtime_error("invalid current port direction");
+                e->ports[i] = port;
+            }
+    }
+    return e;
+}
+
 static void finish_parameter(machine_t *m, frame_t *f) {
     scm_val pair = scm_cons(f->args[1], m->value);
     f->args[0] = scm_cons(pair, f->args[0]);
@@ -1024,23 +1013,45 @@ static void finish_parameter(machine_t *m, frame_t *f) {
         f->kind = PARAM_NAME;
         eval(m, f->env, ast_car(ast_car(f->rest)));
     } else {
-        extent_t *e = new_extent(m);
-        e->parameters = f->args[0];
-        for (scm_val items = e->parameters; scm_is_pair(items); items = scm_cdr(items)) {
-            scm_val pair = scm_car(items);
-            for (int i = 0; i < 3; i++)
-                if (scm_car(pair) == m->vm->port_parameters[i]) {
-                    scm_val port = scm_cdr(pair);
-                    if (!(i ? scm_is_output_port(port) : scm_is_input_port(port)))
-                        scm_runtime_error("invalid current port direction");
-                    e->ports[i] = port;
-                }
-        }
+        extent_t *e = parameter_extent(m, f->args[0]);
         ast_node_t *body = f->body;
         pop(m);
         enter_extent(m, e);
         binding_body(m, m->env, m->env, body);
     }
+}
+
+static void save_compiled_parameter(frame_t *f, scm_val converted) {
+    scm_val pair = scm_car(f->args[1]);
+    f->accumulated = scm_cons(scm_cons(scm_car(pair), converted), f->accumulated);
+    f->args[1] = scm_cdr(f->args[1]);
+}
+
+static void convert_compiled_parameters(machine_t *m, frame_t *f) {
+    while (scm_is_pair(f->args[1])) {
+        scm_val pair = scm_car(f->args[1]);
+        callable_t *p = as_callable(scm_car(pair));
+        if (!p || p->op != PARAMETER) scm_runtime_error("parameterize: expected parameter");
+        scm_val value = scm_cdr(pair);
+        if (p->converter) {
+            apply(m, p->converter, 1, &value);
+            return;
+        }
+        save_compiled_parameter(f, value);
+    }
+    extent_t *e = parameter_extent(m, f->accumulated);
+    scm_val thunk = f->args[0];
+    pop(m);
+    enter_extent(m, e);
+    apply(m, thunk, 0, NULL);
+}
+
+scm_val pscm_compiled_entry(pscm_vm *vm) {
+    return make_callable((callable_t){.vm = vm, .op = RUN_COMPILED});
+}
+
+scm_val pscm_parameterize_procedure(pscm_vm *vm) {
+    return make_callable((callable_t){.vm = vm, .op = BIND_PARAMETERS});
 }
 
 static void start_guard(machine_t *m, ast_node_t *args) {
@@ -1090,8 +1101,8 @@ static void raise_object(machine_t *m, scm_val obj, int continuable) {
     apply(m, handler, 1, &obj);
 }
 
-static void force_promise(machine_t *m, promise_t *p) {
-    if (p->state == READY) {
+static void force_promise(machine_t *m, scm_promise_t *p) {
+    if (p->state == SCM_PROMISE_READY) {
         deliver(m, p->content);
         return;
     }
@@ -1118,7 +1129,11 @@ static void invoke(machine_t *m) {
     m->direct = NULL;
     tick(m->vm);
     if (!p) {
-        deliver(m, scm_call_array(m->proc, m->argc, m->args));
+        scm_closure_t *closure = scm_is_closure(m->proc) ? scm_to_ptr(m->proc) : NULL;
+        if (closure && closure->compiled_proc) {
+            m->value = closure->compiled_proc(m->proc, scm_identity_cont(), m->argc, m->args);
+            m->action = COMPILED_STEP;
+        } else deliver(m, scm_call_array(m->proc, m->argc, m->args));
         return;
     }
     if (p->vm != m->vm) scm_runtime_error("procedure belongs to a different VM");
@@ -1141,15 +1156,9 @@ static void invoke(machine_t *m) {
         return;
     }
     case FORCE:
-    case MAKE_PROMISE:
-    case PROMISE_P:
-        if (n != 1) scm_runtime_error("promise procedure expects one argument");
-        if (p->op == PROMISE_P)
-            deliver(m, is_promise(v[0]) ? SCM_TRUE : SCM_FALSE);
-        else if (p->op == MAKE_PROMISE)
-            deliver(m, is_promise(v[0]) ? v[0] : make_promise(READY, v[0]));
-        else if (is_promise(v[0]))
-            force_promise(m, promise_root(v[0]));
+        if (n != 1) scm_runtime_error("force expects one argument");
+        if (scm_is_promise(v[0]))
+            force_promise(m, scm_promise_root(v[0]));
         else
             deliver(m, v[0]);
         return;
@@ -1260,6 +1269,12 @@ static void invoke(machine_t *m) {
         transfer(m, p->snapshot, packet);
         return;
     }
+    case RUN_COMPILED:
+        use_form(m, m->vm->current_form);
+        m->compiled_program = 1;
+        if (n != 1) scm_runtime_error("compiled entry expects one thunk");
+        apply(m, v[0], 0, NULL);
+        return;
     case CALL_VALUES:
         if (n != 2) scm_runtime_error("call-with-values: expected producer and consumer");
         save_value(push(m, PRODUCED), v[1]);
@@ -1314,6 +1329,15 @@ static void invoke(machine_t *m) {
         if (n != 1) scm_runtime_error("raise: expected one object");
         raise_object(m, v[0], p->op == RAISE_CONTINUABLE);
         return;
+    case BIND_PARAMETERS: {
+        if (n != 2) scm_runtime_error("parameterize: expected thunk and bindings");
+        frame_t *f = push(m, COMPILED_PARAM_CONVERTED);
+        save_value(f, v[0]);
+        save_value(f, v[1]);
+        f->accumulated = SCM_NIL;
+        convert_compiled_parameters(m, f);
+        return;
+    }
     case MAKE_PARAMETER:
         if (n < 1 || n > 2 || (n == 2 && !scm_is_closure(v[1])))
             scm_runtime_error("make-parameter: expected value and optional converter");
@@ -1357,6 +1381,11 @@ static void resume(machine_t *m) {
     use_form(m, f->form);
     m->env = f->env;
     switch (f->kind) {
+    case COMPILED_RETURN:
+        m->value = scm_bounce(f->args[0], m->value);
+        pop(m);
+        m->action = COMPILED_STEP;
+        return;
     case CLOSE_AFTER_CALL:
         scm_close_port(f->args[0]);
         pop(m);
@@ -1372,25 +1401,10 @@ static void resume(machine_t *m) {
         }
         return;
     case FORCED: {
-        promise_t *p = promise_root(f->args[0]);
+        scm_promise_t *p = scm_promise_root(f->args[0]);
         scm_val thunk = f->args[1];
         pop(m);
-        // A recursive force or a resumed continuation may already have published the result.
-        if (p->state != READY && p->content == thunk) {
-            if (p->state == LAZY) {
-                if (!is_promise(m->value)) scm_runtime_error("delay-force expected a promise");
-                promise_t *next = promise_root(m->value);
-                if (next != p) {
-                    p->state = next->state;
-                    p->content = next->content;
-                    next->state = FORWARD;
-                    next->content = scm_from_ptr(p);
-                }
-            } else {
-                p->state = READY;
-                p->content = m->value;
-            }
-        }
+        scm_publish_promise(p, thunk, m->value);
         force_promise(m, p);
         return;
     }
@@ -1458,6 +1472,10 @@ static void resume(machine_t *m) {
         finish_parameter(m, f);
         return;
     }
+    case COMPILED_PARAM_CONVERTED:
+        save_compiled_parameter(f, m->value);
+        convert_compiled_parameters(m, f);
+        return;
     case PARAM_CONVERTED:
         finish_parameter(m, f);
         return;
@@ -1521,6 +1539,7 @@ static void resume(machine_t *m) {
                 pscm_eval_error(rest, "cannot assign to imported binding");
             if (b->uninitialized) pscm_eval_error(rest, "assignment to uninitialized recursive binding");
             if (b->builtin) pscm_define(m->vm->global,b->name,m->value);
+            else if (b->compiled_slot) *b->compiled_slot = m->value;
             else b->value = m->value;
         } else
             pscm_define(pscm_definition_scope(m->env, identifier_key(rest)), identifier_key(rest), m->value);
@@ -1600,7 +1619,7 @@ static void trace_machine(scm_marker_t *marker, void *data) {
     scm_mark_pointer(marker, m->env);
     scm_mark_pointer(marker, m->base);
     trace_handlers(marker, &m->initial_handlers);
-    if (m->action == RETURN) scm_mark_value(marker, m->value);
+    if (m->action == RETURN || m->action == COMPILED_STEP) scm_mark_value(marker, m->value);
     if (m->action == INVOKE) {
         scm_mark_pointer(marker, m->direct);
         scm_mark_value(marker, m->proc);
@@ -1626,7 +1645,7 @@ static scm_val dispatch(void *data, size_t argc, const scm_val *argv) {
     }
     for (;;) {
         pscm_vm *vm = m->vm;
-        if (vm->gc_entry && vm->entries == 2 && vm->machines == 1 && vm->runtime.bytes >= vm->gc_next) {
+        if ((vm->gc_entry || m->compiled_program) && vm->entries == 2 && vm->machines == 1 && vm->runtime.bytes >= vm->gc_next) {
             scm_runtime_collect(&vm->runtime, trace_machine, m);
             pscm_schedule_gc(vm);
         }
@@ -1634,7 +1653,18 @@ static scm_val dispatch(void *data, size_t argc, const scm_val *argv) {
             evaluate(m);
         else if (m->action == INVOKE)
             invoke(m);
-        else if (m->count)
+        else if (m->action == COMPILED_STEP) {
+            if (!scm_is_thunk(m->value)) deliver(m, m->value);
+            else {
+                scm_thunk_t *t = scm_to_ptr(m->value);
+                if (as_callable(t->closure)) {
+                    if (!t->argc) scm_runtime_error("missing compiled continuation");
+                    if (t->args[0] != scm_identity_cont())
+                        save_value(push(m, COMPILED_RETURN), t->args[0]);
+                    apply(m, t->closure, t->argc - 1, t->args + 1);
+                } else m->value = scm_invoke(t->closure, t->argc, t->args);
+            }
+        } else if (m->count)
             resume(m);
         else
             return m->value;
@@ -1712,8 +1742,6 @@ void pscm_install_control(pscm_vm *vm) {
     } names[] = {{"eval", EVAL_DATUM}, {"load", LOAD_FILE}, {"call-with-port", CALL_PORT}, {"member", MEMBER},
                  {"assoc", ASSOC},
                  {"force", FORCE},
-                 {"make-promise", MAKE_PROMISE},
-                 {"promise?", PROMISE_P},
                  {"map", MAP},
                  {"for-each", FOR_EACH},
                  {"string-map", STRING_MAP},

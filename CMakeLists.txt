@@ -2,6 +2,8 @@ cmake_minimum_required(VERSION 3.20)
 project(PlagueScheme LANGUAGES C)
 
 add_library(plague_scheme_embed STATIC
+    src/embed/files.c
+    src/embed/compiled.c
     src/embed/eval.c
     src/embed/machine.c
     src/embed/record.c
@@ -13,6 +15,8 @@ add_library(plague_scheme_embed STATIC
     src/compiler/read.c
     src/compiler/parser.c
     src/compiler/memory.c
+    src/runtime/record.c
+    src/runtime/promise.c
     src/runtime/types.c
     src/runtime/prims.c)
 target_include_directories(plague_scheme_embed PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
@@ -22,6 +26,9 @@ if(NOT WIN32)
 endif()
 
 if(CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR)
+    add_executable(pscm src/compiler/imports.c src/compiler/control.c src/compiler/main.c src/compiler/codegen.c
+        src/compiler/macros.c src/compiler/library.c)
+    target_link_libraries(pscm PRIVATE plague_scheme_embed)
     foreach(driver IN ITEMS pscm-eval pscm-repl)
         add_executable(${driver} src/repl/repl.c)
         target_link_libraries(${driver} PRIVATE plague_scheme_embed)
@@ -110,11 +117,40 @@ if(CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR)
                 --runner $<TARGET_FILE:pscm-eval> --runner-arg=--steps --runner-arg=30000000)
             find_program(PSCM_TEST_CLANG clang)
             if(PSCM_TEST_CLANG)
-                add_executable(pscm src/compiler/main.c src/compiler/codegen.c
-                    src/compiler/macros.c src/compiler/library.c)
-                target_link_libraries(pscm PRIVATE plague_scheme_embed)
+                function(add_compiled_suite name script cc)
+                    add_test(NAME ${name} COMMAND ${Python3_EXECUTABLE} "${corpus}/${script}"
+                        --compiler $<TARGET_FILE:pscm> --cc ${cc}
+                        --runtime $<TARGET_FILE:plague_scheme_embed> ${ARGN})
+                endfunction()
+                add_compiled_suite(compiler_chibi run_chibi.py ${PSCM_TEST_CLANG})
+                add_compiled_suite(compiler_bindings run_bindings.py ${PSCM_TEST_CLANG}
+                    --results "${CMAKE_CURRENT_BINARY_DIR}/compiler-binding-results.tsv")
+                add_compiled_suite(compiler_optional_arguments compiled_driver.py ${PSCM_TEST_CLANG}
+                    "${corpus}/optional-arguments.scm")
+                set_tests_properties(compiler_optional_arguments PROPERTIES
+                    PASS_REGULAR_EXPRESSION "PASS optional arguments")
+                add_compiled_suite(compiler_semantics compiled_driver.py ${PSCM_TEST_CLANG}
+                    "${corpus}/compiled-semantics.scm")
+                set_tests_properties(compiler_semantics PROPERTIES PASS_REGULAR_EXPRESSION "PASS compiled semantics")
+                add_compiled_suite(compiler_cli run_compiler_cli.py ${PSCM_TEST_CLANG})
+                add_compiled_suite(compiler_libraries run_compiler_libraries.py ${PSCM_TEST_CLANG})
+                add_compiled_suite(compiler_generated run_generated.py ${PSCM_TEST_CLANG})
+                set(regression_flags)
+                if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_C_FLAGS MATCHES "-fsanitize=")
+                    separate_arguments(sanitizer_flags UNIX_COMMAND "${CMAKE_C_FLAGS}")
+                    foreach(flag IN LISTS sanitizer_flags)
+                        list(APPEND regression_flags "--cc-arg=${flag}")
+                    endforeach()
+                endif()
                 add_conformance_gate(compiler_regressions "${corpus}/compiler-baseline.tsv"
-                    --compiler $<TARGET_FILE:pscm> --cc ${PSCM_TEST_CLANG})
+                    --compiler $<TARGET_FILE:pscm> --cc ${PSCM_TEST_CLANG} ${regression_flags})
+                if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+                    find_program(PSCM_TEST_GCC gcc)
+                    if(PSCM_TEST_GCC)
+                        add_conformance_gate(compiler_regressions_gcc "${corpus}/compiler-baseline.tsv"
+                            --compiler $<TARGET_FILE:pscm> --cc ${PSCM_TEST_GCC})
+                    endif()
+                endif()
             endif()
         endif()
     endif()

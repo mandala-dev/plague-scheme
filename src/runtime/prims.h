@@ -309,6 +309,8 @@ scm_val scm_dynamic_wind(scm_val before, scm_val thunk, scm_val after);
 // Higher-order functions
 enum { SCM_APPLY_MAX_ARGS = 64 };
 size_t scm_spread_arguments(size_t count, const scm_val *inputs, scm_val *out);
+scm_val scm_compiled_apply(scm_val self, scm_val k, size_t argc, const scm_val *argv);
+scm_val scm_compiled_call_with_values(scm_val self, scm_val k, size_t argc, const scm_val *argv);
 scm_val scm_apply(int argc, ...);  // (apply proc arg1 ... args)
 scm_val scm_map(int argc, ...);    // (map proc list1 ...)
 scm_val scm_for_each(int argc, ...); // (for-each proc list1 ...)

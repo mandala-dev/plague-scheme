@@ -4,7 +4,7 @@ A Scheme-to-C compiler targeting R7RS-small, designed for both standalone progra
 
 ## Features
 
-- **R7RS-small target** - The embedded evaluator passes 173 portable programs, behavioral probes for all 557 Appendix A bindings and all 1,240 assertions in the unmodified Chibi R7RS-small fixture on Windows. Debug, Release and sanitizer results are in the [Windows qualification report](docs/R7RS-WINDOWS.md). [Compatibility roadmap](docs/R7RS-ROADMAP.md)
+- **R7RS-small target** - The embedded evaluator passes 173 portable programs, behavioral probes for all 557 Appendix A bindings and all 1,240 assertions in the unmodified Chibi R7RS-small fixture on Windows and Linux. [Windows qualification](docs/R7RS-WINDOWS.md) · [Linux qualification](docs/R7RS-LINUX.md) · [Compatibility roadmap](docs/R7RS-ROADMAP.md)
 - **Compiles to portable C99** - Generated code works on any platform with a C compiler
 - **Embedded tail calls** - The evaluator runs a million mutual tail calls through its explicit evaluation loop
 - **First-class continuations** - The evaluator supports repeated `call/cc` re-entry, including across host calls and collection
@@ -24,11 +24,9 @@ A Scheme-to-C compiler targeting R7RS-small, designed for both standalone progra
 ### Build
 
 ```bash
-# Build the compiler
-ninja
-
-# Build everything (compiler + REPL)
-ninja pscm pscm-repl
+# Linux build with Clang, Ninja and Python 3
+cmake -S . -B build/native -G Ninja -DCMAKE_C_COMPILER=clang -DBUILD_TESTING=ON
+cmake --build build/native --target pscm pscm-eval pscm-repl
 ```
 
 ## Usage
@@ -37,18 +35,16 @@ ninja pscm pscm-repl
 
 ```bash
 # Compile Scheme to C
-./build/bin/pscm.exe program.scm -o program.c
+./build/native/pscm program.scm -o program.c
 
 # Compile the generated C to executable
-clang program.c src/runtime/types.c src/runtime/prims.c -Isrc -o program
+clang program.c build/native/libplague_scheme_embed.a -Isrc -lm -o program
 
 # Run
 ./program
 ```
 
-Programs that call Scheme `read` also need `src/compiler/read.c`,
-`src/compiler/lexer.c`, `src/compiler/parser.c` and `src/compiler/memory.c`
-in the generated C link command. The CMake embedding library includes them.
+The static library supplies the runtime, reader and evaluator services used by generated C. A compiled program using `eval`, `environment` or `load` runs with a persistent evaluator. Compiled and evaluated procedures share continuations, runtime values and the mutable locations exported by statically imported libraries. The compiler resolves library files relative to the importing file and searches directories supplied with `-L`.
 
 ### Example Program
 
@@ -65,8 +61,8 @@ in the generated C link command. The CMake embedding library includes them.
 ```
 
 ```bash
-./build/bin/pscm.exe hello.scm -o hello.c
-clang hello.c src/runtime/types.c src/runtime/prims.c -Isrc -o hello
+./build/native/pscm hello.scm -o hello.c
+clang hello.c build/native/libplague_scheme_embed.a -Isrc -lm -o hello
 ./hello
 # Output: 10! = 3628800
 ```
@@ -189,7 +185,7 @@ int main(void) {
 
 The embedded evaluator has a per-VM tracing collector. A host can collect between evaluations with `pscm_vm_collect` or enable collection during long Scheme calls with `pscm_vm_set_gc_interval`. Retained handles keep host values alive across either kind of collection. The runner and REPL use a 1 MiB interval. [Embedding guide](docs/EMBEDDING.md)
 
-Standalone programs compiled to C can enable Boehm GC for long-running workloads.
+Generated programs with Scheme procedures or evaluator services use the VM collector between outer machine steps. The runtime also supports Boehm GC for allocations outside a VM.
 
 ```bash
 # Install Boehm GC
@@ -198,7 +194,9 @@ Standalone programs compiled to C can enable Boehm GC for long-running workloads
 # MSYS2: pacman -S mingw-w64-x86_64-gc
 
 # Compile with GC
-clang -DPSCM_USE_BOEHM_GC program.c src/runtime/types.c src/runtime/prims.c -Isrc -lgc -o program
+cmake -S . -B build/gc -G Ninja -DCMAKE_C_FLAGS=-DPSCM_USE_BOEHM_GC
+cmake --build build/gc --target plague_scheme_embed
+clang program.c build/gc/libplague_scheme_embed.a -Isrc -lgc -lm -o program
 ```
 
 ## Implementation Notes
@@ -254,13 +252,13 @@ ctest --test-dir build/embed --output-on-failure
 Run a conformance case against the Ninja-built compiler:
 
 ```bash
-python tests/conformance/run.py --compiler ./build/bin/pscm.exe --case lexical-shadow
+python tests/conformance/run.py --compiler ./build/native/pscm --case lexical-shadow
 ```
 
 ```bash
 # Run a single test
-./build/bin/pscm.exe tests/scheme/test1.scm -o build/test.c
-clang build/test.c src/runtime/types.c src/runtime/prims.c -Isrc -o build/test
+./build/native/pscm tests/scheme/test1.scm -o build/test.c
+clang build/test.c build/native/libplague_scheme_embed.a -Isrc -lm -o build/test
 ./build/test
 
 # The test suite covers:

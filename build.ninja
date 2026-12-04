@@ -37,12 +37,16 @@ rule link_gc
 build build/obj/compiler/memory.o: cc src/compiler/memory.c
 build build/obj/compiler/lexer.o: cc src/compiler/lexer.c
 build build/obj/compiler/parser.o: cc src/compiler/parser.c
+build build/obj/compiler/control.o: cc src/compiler/control.c
 build build/obj/compiler/codegen.o: cc src/compiler/codegen.c
 build build/obj/compiler/macros.o: cc src/compiler/macros.c
 build build/obj/compiler/library.o: cc src/compiler/library.c
+build build/obj/compiler/imports.o: cc src/compiler/imports.c
 build build/obj/compiler/main.o: cc src/compiler/main.c
 
 # Runtime sources (no GC)
+build build/obj/runtime/record.o: cc src/runtime/record.c
+build build/obj/runtime/promise.o: cc src/runtime/promise.c
 build build/obj/runtime/types.o: cc src/runtime/types.c
 build build/obj/runtime/prims.o: cc src/runtime/prims.c
 
@@ -55,12 +59,23 @@ build build/bin/pscm.exe: link $
   build/obj/compiler/lexer.o $
   build/obj/compiler/parser.o $
   build/obj/compiler/memory.o $
+  build/obj/compiler/read.o $
+  build/obj/compiler/control.o $
   build/obj/compiler/codegen.o $
   build/obj/compiler/macros.o $
   build/obj/compiler/syntax.o $
   build/obj/compiler/features.o $
   build/obj/compiler/library.o $
+  build/obj/compiler/imports.o $
+  build/obj/embed/files.o $
+  build/obj/embed/eval.o $
+  build/obj/embed/machine.o $
+  build/obj/embed/record.o $
+  build/obj/embed/library.o $
+  build/obj/embed/syntax.o $
   build/obj/compiler/main.o $
+  build/obj/runtime/record.o $
+  build/obj/runtime/promise.o $
   build/obj/runtime/types.o $
   build/obj/runtime/prims.o
 
@@ -68,6 +83,8 @@ build build/bin/pscm.exe: link $
 build build/obj/compiler/read.o: cc src/compiler/read.c
 build build/obj/compiler/features.o: cc src/compiler/features.c
 build build/obj/compiler/syntax.o: cc src/compiler/syntax.c
+build build/obj/embed/files.o: cc src/embed/files.c
+build build/obj/embed/compiled.o: cc src/embed/compiled.c
 build build/obj/embed/syntax.o: cc src/embed/syntax.c
 build build/obj/embed/library.o: cc src/embed/library.c
 build build/obj/embed/record.o: cc src/embed/record.c
@@ -77,10 +94,12 @@ build build/obj/repl/repl.o: cc src/repl/repl.c
 
 build build/bin/pscm-eval.exe: link $
   build/obj/repl/repl.o $
+  build/obj/embed/files.o $
   build/obj/embed/eval.o $
   build/obj/embed/machine.o $
   build/obj/embed/record.o $
   build/obj/embed/library.o $
+  build/obj/embed/compiled.o $
   build/obj/embed/syntax.o $
   build/obj/compiler/syntax.o $
   build/obj/compiler/features.o $
@@ -88,15 +107,19 @@ build build/bin/pscm-eval.exe: link $
   build/obj/compiler/lexer.o $
   build/obj/compiler/parser.o $
   build/obj/compiler/memory.o $
+  build/obj/runtime/record.o $
+  build/obj/runtime/promise.o $
   build/obj/runtime/types.o $
   build/obj/runtime/prims.o
 
 build build/bin/pscm-repl.exe: link $
   build/obj/repl/repl.o $
+  build/obj/embed/files.o $
   build/obj/embed/eval.o $
   build/obj/embed/machine.o $
   build/obj/embed/record.o $
   build/obj/embed/library.o $
+  build/obj/embed/compiled.o $
   build/obj/embed/syntax.o $
   build/obj/compiler/syntax.o $
   build/obj/compiler/features.o $
@@ -104,6 +127,8 @@ build build/bin/pscm-repl.exe: link $
   build/obj/compiler/lexer.o $
   build/obj/compiler/parser.o $
   build/obj/compiler/memory.o $
+  build/obj/runtime/record.o $
+  build/obj/runtime/promise.o $
   build/obj/runtime/types.o $
   build/obj/runtime/prims.o
 

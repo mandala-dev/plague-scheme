@@ -2,8 +2,8 @@
 from hashlib import sha256
 from pathlib import Path
 import re
-import subprocess
-import sys
+import argparse
+from compiled_driver import compiler_options, check_driver, run_program
 import tempfile
 
 
@@ -15,7 +15,12 @@ ASSERTIONS = {
 }
 
 
-def main(driver):
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("runner", nargs="?", type=Path)
+    compiler_options(parser)
+    args = parser.parse_args()
+    check_driver(parser, args)
     root = Path(__file__).with_name("chibi")
     harness = (root / "harness.scm").read_text(encoding="utf-8")
     suite = (root / "r7rs-tests.scm").read_text(encoding="utf-8")
@@ -30,11 +35,11 @@ def main(driver):
             program = Path(work) / f"report-{section}.scm"
             program.write_text(harness + body + '\n(display "PASS ") (write passed) (newline)\n',
                                encoding="utf-8")
-            result = subprocess.run([driver, "--steps", "5000000", program], cwd=work,
-                                    capture_output=True, timeout=30)
+            result = run_program(args, program, runner_args=("--steps", "5000000"),
+                                 timeout=180 if args.compiler else 30)
             marker = re.fullmatch(rb"PASS (\d+)\s*", result.stdout)
             if result.returncode or not marker or int(marker[1]) != ASSERTIONS[section]:
-                print(f"FAIL section {section}: {(result.stdout + result.stderr).decode('utf-8', 'replace')}")
+                print(f"FAIL section {section} (exit {result.returncode}): {(result.stdout + result.stderr).decode('utf-8', 'replace')}")
                 failures += 1
             else:
                 count = int(marker[1])
@@ -45,4 +50,4 @@ def main(driver):
 
 
 if __name__ == "__main__":
-    sys.exit(main(str(Path(sys.argv[1]).resolve())))
+    raise SystemExit(main())

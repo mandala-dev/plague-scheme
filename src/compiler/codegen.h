@@ -2,6 +2,7 @@
 #define PSCM_CODEGEN_H
 
 #include "parser.h"
+#include "module_image.h"
 #include <stdio.h>
 
 // Variable binding
@@ -26,6 +27,7 @@ typedef struct lambda_info {
     ast_node_t *ast;         // Original lambda AST (for lookup)
     ast_node_t *params;      // Parameter list
     ast_node_t *body;        // Body expressions
+    ast_node_t *clauses;     // case-lambda clauses, NULL for an ordinary lambda
     char **free_vars;        // Names of free variables
     size_t num_free;
     struct lambda_info *next;
@@ -43,6 +45,8 @@ typedef struct {
     FILE *func_out;          // Buffer for function definitions
     int temp_counter;
     int lambda_counter;
+    uint64_t evaluator_imports;
+    const module_image_t *modules;
     int cont_counter;        // Counter for continuation closures
     int indent;
     int had_error;
@@ -56,6 +60,8 @@ typedef struct {
     int in_tail_position;    // CPS: is current expr in tail position?
 } codegen_t;
 
+int codegen_uses_evaluator(const char *name);
+void codegen_destroy(codegen_t *cg);
 void codegen_init(codegen_t *cg, FILE *out, const char *filename);
 void codegen_emit_program(codegen_t *cg, ast_node_t **exprs, size_t count);
 

@@ -1,8 +1,8 @@
+#include "control.h"
 #include "lexer.h"
 #include "parser.h"
 #include "macros.h"
 #include "codegen.h"
-#include "library.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -89,20 +89,10 @@ int main(int argc, char **argv) {
         return 1;
     }
 
-    // Create library registry
-    library_registry_t *lib_reg = library_registry_create();
-    for (size_t i = 0; i < num_lib_paths; i++) {
-        library_registry_add_path(lib_reg, lib_paths[i]);
-    }
-    // Add default library path (relative to input file)
-    library_registry_add_path(lib_reg, ".");
-    library_registry_add_path(lib_reg, "lib");
-    free(lib_paths);
-
     // Read input file
     char *source = read_file(input_file);
     if (!source) {
-        library_registry_free(lib_reg);
+        free(lib_paths);
         return 1;
     }
 
@@ -134,7 +124,7 @@ int main(int argc, char **argv) {
         } while (tok.type != TOK_EOF && tok.type != TOK_ERROR);
 
         free(source);
-        library_registry_free(lib_reg);
+        free(lib_paths);
         return 0;
     }
 
@@ -163,7 +153,7 @@ int main(int argc, char **argv) {
         for (size_t i = 0; i < count; i++) ast_free(exprs[i]);
         free(exprs);
         free(source);
-        library_registry_free(lib_reg);
+        free(lib_paths);
         return 1;
     }
 
@@ -177,79 +167,32 @@ int main(int argc, char **argv) {
         }
         free(exprs);
         free(source);
-        library_registry_free(lib_reg);
+        free(lib_paths);
         return 0;
     }
 
-    // Check for library definitions and handle imports
-    for (size_t i = 0; i < count; i++) {
-        if (is_define_library(exprs[i])) {
-            char *lib_error = NULL;
-            library_t *lib = library_parse(exprs[i], input_file, &lib_error);
-            if (!lib) {
-                fprintf(stderr, "Error: %s\n", lib_error);
-                free(lib_error);
-                for (size_t j = 0; j < count; j++) ast_free(exprs[j]);
-                free(exprs);
-                free(source);
-                library_registry_free(lib_reg);
-                return 1;
-            }
-            library_registry_add(lib_reg, lib);
-        }
-    }
-
     // Macro expansion pass
-    macro_env_t *macro_env = macro_env_create();
+    macro_env_t *macro_env = macro_env_create(input_file);
     char *macro_error = NULL;
     size_t expanded_count = 0;
-    ast_node_t **expanded = macro_expand_toplevel(macro_env, exprs, count,
+    compiler_modules_t *modules = compiler_modules_create(macro_env, input_file, lib_paths, num_lib_paths);
+    ast_node_t **expanded = compiler_expand_program(modules, exprs, count,
                                                    &expanded_count, &macro_error);
     if (macro_error) {
         fprintf(stderr, "Error: %s\n", macro_error);
         free(macro_error);
+        compiler_modules_destroy(modules);
         macro_env_free(macro_env);
         for (size_t i = 0; i < count; i++) {
             ast_free(exprs[i]);
         }
         free(exprs);
         free(source);
-        library_registry_free(lib_reg);
+        free(lib_paths);
         return 1;
     }
 
-    // Built-in libraries are already linked into generated programs.
-    size_t program_count = 0;
-    for (size_t i = 0; i < expanded_count; i++) {
-        ast_node_t *form = expanded[i];
-        if (!ast_is_pair(form) || !ast_is_symbol(ast_car(form)) ||
-            strcmp(symbol_name(ast_car(form)), "import") != 0) {
-            expanded[program_count++] = form;
-            continue;
-        }
-
-        ast_node_t *imports = ast_cdr(form);
-        for (; ast_is_pair(imports); imports = ast_cdr(imports)) {
-            ast_node_t *name = ast_car(imports);
-            if (!ast_is_pair(name) || !ast_is_symbol(ast_car(name))) break;
-            ast_node_t *tail = ast_cdr(name);
-            if (!ast_is_pair(tail) || !ast_is_symbol(ast_car(tail)) ||
-                !ast_is_nil(ast_cdr(tail))) break;
-            char *parts[] = {symbol_name(ast_car(name)), symbol_name(ast_car(tail))};
-            if (!is_builtin_library(parts, 2)) break;
-        }
-        if (!ast_is_nil(imports)) {
-            fprintf(stderr, "%s:%d: import requires plain built-in library names\n",
-                    input_file, form->line);
-            macro_env_free(macro_env);
-            free(expanded);
-            for (size_t j = 0; j < count; j++) ast_free(exprs[j]);
-            free(exprs);
-            free(source);
-            library_registry_free(lib_reg);
-            return 1;
-        }
-    }
+    size_t program_count = expanded_count;
 
     // Code generation
     FILE *out = stdout;
@@ -257,18 +200,21 @@ int main(int argc, char **argv) {
         out = fopen(output_file, "w");
         if (!out) {
             fprintf(stderr, "Could not open output file: %s\n", output_file);
+            compiler_modules_destroy(modules);
             macro_env_free(macro_env);
             free(expanded);
             for (size_t i = 0; i < count; i++) ast_free(exprs[i]);
             free(exprs);
             free(source);
-            library_registry_free(lib_reg);
+            free(lib_paths);
             return 1;
         }
     }
 
+    expanded = lower_control(macro_env, expanded, &program_count);
     codegen_t cg;
     codegen_init(&cg, out, input_file);
+    cg.modules = compiler_module_images(modules);
     codegen_emit_program(&cg, expanded, program_count);
 
     if (output_file) {
@@ -276,6 +222,8 @@ int main(int argc, char **argv) {
     }
 
     // Cleanup
+    codegen_destroy(&cg);
+    compiler_modules_destroy(modules);
     macro_env_free(macro_env);
     free(expanded);  // Array only, nodes are shared with exprs
     for (size_t i = 0; i < count; i++) {
@@ -283,7 +231,7 @@ int main(int argc, char **argv) {
     }
     free(exprs);
     free(source);
-    library_registry_free(lib_reg);
+    free(lib_paths);
 
     if (cg.had_error) {
         fprintf(stderr, "Error: %s\n", cg.error_message);

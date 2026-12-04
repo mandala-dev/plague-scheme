@@ -87,6 +87,11 @@ void scm_runtime_error(const char *format, ...) {
     exit(1);
 }
 
+scm_val scm_initialized(scm_val value) {
+    if (value == SCM_UNINITIALIZED) scm_runtime_error("uninitialized recursive binding");
+    return value;
+}
+
 void *scm_session_object(size_t size, scm_trace_fn trace, scm_dispose_fn dispose) {
     if (!active_session) return default_alloc(size);
     const size_t limit = 64u * 1024u * 1024u;
@@ -812,46 +817,54 @@ scm_val scm_make_closure(void *code, size_t num_free) {
     return scm_from_ptr(clos);
 }
 
+scm_val scm_make_compiled_proc(scm_compiled_proc_t code, size_t num_free) {
+    scm_val value = scm_make_closure(NULL, num_free);
+    ((scm_closure_t *)scm_to_ptr(value))->compiled_proc = code;
+    return value;
+}
+
 #include <stdarg.h>
 
-// Create a thunk (pending tail call)
-static scm_val make_thunk(scm_val closure, size_t argc, scm_val *args) {
-    if (argc > SCM_THUNK_MAX_ARGS) scm_runtime_error("too many tail call arguments\n");
-    scm_thunk_t *thunk = scm_session_object(sizeof(scm_thunk_t), trace_object, NULL);
+// Allocate precisely the arguments retained across this tail call.
+static scm_thunk_t *allocate_thunk(scm_val closure, size_t argc) {
+    if (argc > (UINT32_MAX - sizeof(scm_thunk_t)) / sizeof(scm_val))
+        scm_runtime_error("too many tail call arguments");
+    size_t size = sizeof(scm_thunk_t) + argc * sizeof(scm_val);
+    scm_thunk_t *thunk = scm_session_object(size, trace_object, NULL);
     thunk->header.type = SCM_TYPE_THUNK;
-    thunk->header.size = sizeof(scm_thunk_t);
+    thunk->header.size = (uint32_t)size;
     thunk->closure = closure;
-    thunk->argc = (uint8_t)argc;
-    for (size_t i = 0; i < argc; i++) {
-        thunk->args[i] = args[i];
-    }
+    thunk->argc = argc;
+    return thunk;
+}
+
+scm_val scm_bounce_call(scm_val closure, scm_val continuation, size_t argc, const scm_val *argv) {
+    if (argc == SIZE_MAX) scm_runtime_error("too many tail call arguments");
+    scm_thunk_t *call = allocate_thunk(closure, argc + 1);
+    call->args[0] = continuation;
+    if (argc) memcpy(call->args + 1, argv, argc * sizeof(*argv));
+    return scm_from_ptr(call);
+}
+
+scm_val scm_bounce_n(scm_val closure, size_t argc, ...) {
+    scm_thunk_t *thunk = allocate_thunk(closure, argc);
+    va_list ap;
+    va_start(ap, argc);
+    for (size_t i = 0; i < argc; i++) thunk->args[i] = va_arg(ap, scm_val);
+    va_end(ap);
     return scm_from_ptr(thunk);
 }
 
 scm_val scm_bounce(scm_val closure, scm_val arg0) {
-    scm_val args[1] = {arg0};
-    return make_thunk(closure, 1, args);
+    return scm_bounce_n(closure, 1, arg0);
 }
 
 scm_val scm_bounce2(scm_val closure, scm_val arg0, scm_val arg1) {
-    scm_val args[2] = {arg0, arg1};
-    return make_thunk(closure, 2, args);
+    return scm_bounce_n(closure, 2, arg0, arg1);
 }
 
 scm_val scm_bounce3(scm_val closure, scm_val arg0, scm_val arg1, scm_val arg2) {
-    scm_val args[3] = {arg0, arg1, arg2};
-    return make_thunk(closure, 3, args);
-}
-
-scm_val scm_bounce_n(scm_val closure, size_t argc, ...) {
-    scm_val args[SCM_THUNK_MAX_ARGS];
-    va_list ap;
-    va_start(ap, argc);
-    for (size_t i = 0; i < argc && i < SCM_THUNK_MAX_ARGS; i++) {
-        args[i] = va_arg(ap, scm_val);
-    }
-    va_end(ap);
-    return make_thunk(closure, argc, args);
+    return scm_bounce_n(closure, 3, arg0, arg1, arg2);
 }
 
 // Invoke a closure directly with an array of arguments
@@ -861,6 +874,10 @@ scm_val scm_invoke(scm_val closure, size_t argc, scm_val *argv) {
     }
 
     scm_closure_t *clos = (scm_closure_t *)scm_to_ptr(closure);
+    if (clos->compiled_proc) {
+        if (!argc) scm_runtime_error("invoke: missing return continuation");
+        return clos->compiled_proc(closure, argv[0], argc - 1, argv + 1);
+    }
     if (clos->array_proc) {
         if (!argc || !scm_is_closure(argv[0])) scm_runtime_error("invoke: missing return continuation");
         scm_val value = clos->array_proc(clos->array_data, argc - 1, argv + 1);
@@ -951,7 +968,7 @@ static scm_val _identity_cont_code(scm_val _closure, scm_val _v) {
     return _v;  // Return value directly, not a thunk - this exits the trampoline
 }
 
-static scm_val get_identity_cont(void) {
+scm_val scm_identity_cont(void) {
     if (scm_control()->identity == 0) {
         scm_control()->identity = scm_make_closure((void*)_identity_cont_code, 0);
     }
@@ -998,10 +1015,12 @@ scm_val scm_call_array(scm_val closure, size_t argc, const scm_val *argv) {
 
     scm_closure_t *clos = (scm_closure_t *)scm_to_ptr(closure);
     if (clos->array_proc) return clos->array_proc(clos->array_data, argc, argv);
+    if (clos->compiled_proc)
+        return scm_trampoline(clos->compiled_proc(closure, scm_identity_cont(), argc, argv));
     scm_val arguments[9];
     if (argc >= sizeof(arguments) / sizeof(*arguments))
         scm_runtime_error("call: unsupported arity %zu\n", argc);
-    arguments[0] = get_identity_cont();
+    arguments[0] = scm_identity_cont();
     if (argc) memcpy(arguments + 1, argv, argc * sizeof(*argv));
     scm_val result = scm_invoke(closure, argc + 1, arguments);
     return scm_trampoline(result);
@@ -1050,6 +1069,22 @@ int scm_values_ref(scm_val result, size_t index, scm_val *value) {
     if (index >= scm_values_count(result)) return 0;
     *value = scm_is_values(result) ? ((scm_values_t *)scm_to_ptr(result))->values[index] : result;
     return 1;
+}
+
+static scm_val receive_values(scm_val self, scm_val result) {
+    scm_closure_t *receiver = scm_to_ptr(self);
+    if (!scm_is_values(result))
+        return scm_bounce_call(receiver->free_vars[0], receiver->free_vars[1], 1, &result);
+    scm_values_t *values = scm_to_ptr(result);
+    return scm_bounce_call(receiver->free_vars[0], receiver->free_vars[1], values->count, values->values);
+}
+
+scm_val scm_bounce_with_values(scm_val producer, scm_val consumer, scm_val continuation) {
+    scm_val value = scm_make_closure((void *)receive_values, 2);
+    scm_closure_t *receiver = scm_to_ptr(value);
+    receiver->free_vars[0] = consumer;
+    receiver->free_vars[1] = continuation;
+    return scm_bounce(producer, value);
 }
 
 scm_val scm_call_with_values(scm_val producer, scm_val consumer) {

@@ -1,0 +1,55 @@
+kind	id	gates
+grammar	includer	compiler_libraries
+grammar	library	compiler_libraries
+grammar	library name	compiler_libraries
+grammar	library name part	compiler_libraries
+grammar	library declaration	compiler_libraries
+grammar	import declaration	compiler_libraries
+grammar	export spec	compiler_libraries
+grammar	import set	compiler_libraries
+grammar	program	compiler_libraries compiler_regressions
+grammar	command or definition	compiler_libraries compiler_regressions
+grammar	cond-expand clause	compiler_libraries compiler_regressions
+grammar	feature requirement	compiler_libraries compiler_regressions
+signature	(exit)	compiler_cli
+signature	(exit obj)	compiler_cli
+signature	(emergency-exit)	compiler_cli
+signature	(emergency-exit obj)	compiler_cli
+semantic	Unicode folding directives persist on a port	compiler_regressions
+semantic	Labels are scoped to one datum and must resolve to a concrete object	compiler_semantics
+semantic	A tail call can recurse beyond native stack depth, directly, mutually and through apply	compiler_regressions
+semantic	Included text uses the enclosing lexical scope and relative source name; include-ci folds input	compiler_libraries compiler_bindings
+semantic	Converters and dynamic parameter values follow continuation exit and re-entry	compiler_semantics
+semantic	Macro-generated definitions and templates retain definition-site references	compiler_regressions compiler_libraries
+semantic	Expanding syntax-error reports the supplied diagnostic	compiler_cli compiler_bindings
+semantic	Programs run definitions and expressions in order with explicit imports	compiler_cli compiler_libraries
+semantic	Only, except, prefix and rename compose and repeated imports share bindings	compiler_libraries
+semantic	Top-level definitions establish or update locations in the interaction environment	compiler_semantics
+semantic	Reject reads or assignments to an uninitialized recursive binding	compiler_regressions
+semantic	A rejected multiple-value definition leaves earlier persistent bindings intact	compiler_semantics
+semantic	Internal transformers and imported macros use definition-site syntax	compiler_regressions compiler_libraries
+semantic	Each evaluation generates a distinct record type with checked fields, accessors and mutators	compiler_regressions compiler_cli
+semantic	Libraries initialize private state and export only their declared names or renamings	compiler_libraries
+semantic	Library declarations can include other declarations and select conditional source	compiler_libraries
+semantic	A client can import and invoke a procedure and hygienic macro sharing private state	compiler_libraries
+semantic	Exact integer and rational resource boundaries signal errors according to the numeric profile	compiler_semantics
+semantic	Declared numeric extensions and feature identifiers agree with runtime behavior	compiler_semantics
+semantic	Binary64 and exact numbers compare correctly near the precision boundary	compiler_semantics
+semantic	Unicode scalar conversion, decimal digits, property tests and simple case folding use the pinned repertoire	compiler_regressions compiler_bindings
+semantic	Multiple values propagate through procedures, continuations and the C host boundary	compiler_semantics compiler_regressions
+semantic	Captured continuations have unlimited extent and restore dynamic-wind thunks in order	compiler_semantics compiler_regressions
+semantic	Continuable handlers resume the raise site; noncontinuable conditions transfer to an outer handler	compiler_semantics compiler_regressions
+semantic	Read signals a read-error object on malformed external input	compiler_semantics
+semantic	Exit unwinds dynamic extents and emergency exit returns immediately to the host	compiler_cli
+semantic	Load evaluates in the supplied environment or the interaction environment by default	compiler_regressions
+semantic	Feature queries and conditional expansion agree with the documented platform profile	compiler_semantics compiler_libraries compiler_regressions
+erratum	1	compiler_semantics
+erratum	2	compiler_semantics
+erratum	3	compiler_semantics
+erratum	11	compiler_libraries compiler_regressions
+erratum	20	compiler_semantics
+erratum	21	compiler_semantics
+erratum	22	compiler_bindings compiler_regressions
+erratum	29	compiler_semantics
+erratum	30	compiler_regressions
+erratum	33	compiler_cli

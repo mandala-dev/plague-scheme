@@ -5,6 +5,7 @@
 #endif
 #include "session.h"
 #include "prims.h"
+#include "promise.h"
 #include "utf8.h"
 #include "number_text.h"
 #include "unicode.h"
@@ -3236,6 +3237,20 @@ size_t scm_spread_arguments(size_t count, const scm_val *inputs, scm_val *out) {
     }
     if (!scm_is_nil(list)) scm_runtime_error("apply: expected a proper final argument list");
     return used;
+}
+
+scm_val scm_compiled_apply(scm_val self, scm_val k, size_t argc, const scm_val *argv) {
+    (void)self;
+    if (argc < 2) scm_runtime_error("apply: expected procedure and argument list");
+    scm_val args[SCM_APPLY_MAX_ARGS];
+    size_t count = scm_spread_arguments(argc - 1, argv + 1, args);
+    return scm_bounce_call(argv[0], k, count, args);
+}
+
+scm_val scm_compiled_call_with_values(scm_val self, scm_val k, size_t argc, const scm_val *argv) {
+    (void)self;
+    if (argc != 2) scm_runtime_error("call-with-values: expected producer and consumer");
+    return scm_bounce_with_values(argv[0], argv[1], k);
 }
 
 scm_val scm_apply(int argc, ...) {

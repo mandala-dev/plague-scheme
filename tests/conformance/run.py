@@ -2,6 +2,7 @@
 import argparse
 from pathlib import Path
 import os
+import shutil
 import subprocess
 import tempfile
 
@@ -38,6 +39,7 @@ def main():
     parser.add_argument("--runner", type=Path, help="executable accepting one Scheme program path")
     parser.add_argument("--runner-arg", action="append", default=[], help="argument before the Scheme program path")
     parser.add_argument("--cc", default="clang")
+    parser.add_argument("--cc-arg", action="append", default=[], help="C compiler or linker flag")
     parser.add_argument("--case", action="append", help="run a named case (repeatable)")
     parser.add_argument("--emit", type=Path, help="write standalone Scheme programs here")
     parser.add_argument("--timeout", type=int, default=20, help="seconds allowed per process")
@@ -53,10 +55,12 @@ def main():
         directory = Path(work)
         objects = []
         if args.compiler:
-            for unit in ["runtime/types", "runtime/prims", "compiler/read", "compiler/parser",
-                         "compiler/lexer", "compiler/memory"]:
-                obj = directory / (Path(unit).name + ".o")
-                invoke([args.cc, "-c", ROOT / "src" / (unit + ".c"),
+            for unit in ["runtime/record", "runtime/promise", "runtime/types", "runtime/prims",
+                         "compiler/read", "compiler/parser", "compiler/lexer", "compiler/memory",
+                         "compiler/syntax", "compiler/features", "embed/compiled", "embed/files", "embed/eval",
+                         "embed/machine", "embed/record", "embed/library", "embed/syntax"]:
+                obj = directory / (unit.replace("/", "-") + ".o")
+                invoke([args.cc, *args.cc_arg, "-c", ROOT / "src" / (unit + ".c"),
                         "-I", ROOT / "src", "-o", obj], directory, args.timeout)
                 objects.append(obj)
         for name in names:
@@ -76,18 +80,19 @@ def main():
                         invoke([engine.resolve(), "-o", "main.c", program], case_dir, args.timeout)
                         exe = case_dir / ("program.exe" if os.name == "nt" else "program")
                         libraries = [] if os.name == "nt" else ["-lm"]
-                        invoke([args.cc, "main.c", *objects, "-I", ROOT / "src",
+                        invoke([args.cc, *args.cc_arg, "main.c", *objects, "-I", ROOT / "src",
                                 *libraries, "-o", exe], case_dir, args.timeout)
                         command = [exe]
                     else:
                         command = [engine.resolve(), *args.runner_arg, program]
                     lines = invoke(command, case_dir, args.timeout)
-                    if f"PASS {name}" not in lines:
-                        raise RuntimeError(f"missing success marker in {lines[:4]}")
+                    if lines != [f"PASS {name}"]:
+                        raise RuntimeError(f"unexpected program output {lines[:4]}")
                     print(f"PASS {mode} {name}")
                 except (RuntimeError, subprocess.TimeoutExpired, OSError) as exc:
                     failures += 1
                     print(f"FAIL {mode} {name}: {exc}")
+            shutil.rmtree(case_dir)
     return int(bool(failures))
 
 

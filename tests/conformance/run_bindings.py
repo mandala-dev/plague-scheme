@@ -3,7 +3,7 @@ import argparse
 import csv
 import os
 from pathlib import Path
-import subprocess
+from compiled_driver import compiler_options, check_driver, run_program
 import tempfile
 
 ROOT = Path(__file__).resolve().parent
@@ -16,10 +16,11 @@ def rows(filename):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("runner", type=Path)
+    parser.add_argument("runner", type=Path, nargs="?")
+    compiler_options(parser)
     parser.add_argument("--results", type=Path, help="write the per-import evidence table")
     args = parser.parse_args()
-    runner = args.runner.resolve()
+    check_driver(parser, args)
     exports = rows("exports.tsv")
     specs = rows("binding-behavior.tsv")
     probes = {row["identifier"]: row for row in specs}
@@ -45,9 +46,8 @@ def main():
             program.write_text(f"(import {helpers} (prefix (scheme {lib}) tested:))\n"
                                f'(if {expr} (write-string "PASS") (error "predicate failed"))\n',
                                encoding="utf-8")
-            proc = subprocess.run([runner, program, "argument with spaces"], cwd=directory,
-                                  env={**os.environ, "PSCM_BOUNDARY_TEST": "a=b"},
-                                  capture_output=True, timeout=20)
+            proc = run_program(args, program, ["argument with spaces"],
+                               env={**os.environ, "PSCM_BOUNDARY_TEST": "a=b"}, timeout=20)
             ok = proc.returncode == 0 and proc.stdout == b"PASS" and not proc.stderr
             if name in ("exit", "emergency-exit"):
                 ok = proc.returncode == 23 and not proc.stdout and not proc.stderr
@@ -60,7 +60,7 @@ def main():
     if args.results:
         with args.results.open("w", encoding="utf-8", newline="") as stream:
             writer = csv.writer(stream, delimiter="\t", lineterminator="\n")
-            writer.writerow(("library", "identifier", "section", "evaluator"))
+            writer.writerow(("library", "identifier", "section", "compiler" if args.compiler else "evaluator"))
             writer.writerows(results)
     passed = sum(row[-1] == "PASS" for row in results)
     print(f"{passed}/{len(results)} imported bindings passed their behavioral probes")

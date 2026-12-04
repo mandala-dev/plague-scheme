@@ -15,9 +15,9 @@ typedef struct {
     const char *(*introduce)(void *, ast_node_t *);
     int (*same_identifier)(void *, ast_node_t *, ast_node_t *);
     int (*auxiliary)(void *, ast_node_t *, const char *);
-    int (*number_equal)(ast_node_t *, ast_node_t *);
 } syntax_context_t;
 
+void syntax_identifiers(ast_node_t *datum, void (*visit)(void *, ast_node_t *), void *context);
 const char *syntax_validate(ast_node_t *transformer);
 ast_node_t *syntax_apply(syntax_storage_t *storage, syntax_context_t context,
                          ast_node_t *transformer, ast_node_t *input, const char **error);

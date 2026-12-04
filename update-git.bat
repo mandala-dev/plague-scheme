@@ -3,7 +3,7 @@ setlocal
 pushd "%~dp0" || exit /b 1
 
 git add -A -- . || goto :failed
-git commit -m "Expand R7RS-small evaluator support and qualify embedding on Windows" -m "Implement evaluator control flow, libraries, records, and hygienic macros. Share reader and syntax handling with the compiler, extend exact arithmetic and Unicode support, and update the CLI and builds." -m "Harden the host API with recoverable reader allocation failures and optional collection during evaluation. Exercise retained callbacks across live edits, interrupts, and errors." -m "Add the pinned Chibi suite, generated and portable conformance checks, binding probes, and host tests. Record compiler and evaluator baselines, document the numeric profile and embedding contract, and automate Windows sanitizer qualification." || goto :failed
+git commit -m "Expand R7RS-small compiler parity and qualify both engines on Linux" -m "Connect generated procedures, continuations, library imports, macros, records and promises to the shared runtime. Verify compiled behavior with the portable corpus, Chibi, binding probes and focused regressions." -m "Add Linux CI and qualification tooling, publish the measured coverage matrix, and document the remaining compiler and Windows checks." || goto :failed
 git push origin main || goto :failed
 
 popd

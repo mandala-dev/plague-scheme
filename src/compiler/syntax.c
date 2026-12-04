@@ -1,4 +1,6 @@
 #include "syntax.h"
+#include "read.h"
+#include "runtime/prims.h"
 #include <setjmp.h>
 #include <stdlib.h>
 #include <string.h>
@@ -78,6 +80,31 @@ static size_t pairs(ast_node_t *p) {
 static int proper(ast_node_t *p) {
     while (ast_is_pair(p)) p = ast_cdr(p);
     return ast_is_nil(p);
+}
+
+/* Visit identifier spellings once along the serialized datum's owned edges.
+   References point back to a node already serialized at its definition. */
+void syntax_identifiers(ast_node_t *datum, void (*visit)(void *, ast_node_t *), void *context) {
+    while (datum) {
+        switch (datum->type) {
+        case AST_PAIR:
+            syntax_identifiers(datum->value.pair.car, visit, context);
+            datum = datum->value.pair.cdr;
+            break;
+        case AST_LABEL:
+            datum = datum->value.label.node;
+            break;
+        case AST_VECTOR:
+            for (size_t i = 0; i < datum->value.vector.length; i++)
+                syntax_identifiers(datum->value.vector.elements[i], visit, context);
+            return;
+        case AST_SYMBOL:
+            visit(context, datum);
+            return;
+        default:
+            return;
+        }
+    }
 }
 
 const char *syntax_validate(ast_node_t *form) {
@@ -184,23 +211,18 @@ static int numeric_atom(ast_node_t *n) {
            n->type == AST_RATIONAL || n->type == AST_NUMBER_TEXT;
 }
 
-static int atom_equal(expansion_t *e, ast_node_t *a, ast_node_t *b) {
-    if (e->context.number_equal && numeric_atom(a) && numeric_atom(b))
-        return e->context.number_equal(a, b);
+static int atom_equal(ast_node_t *a, ast_node_t *b) {
+    if (numeric_atom(a) && numeric_atom(b))
+        return scm_eqv(scm_datum_value(a), scm_datum_value(b)) == SCM_TRUE;
     if (a->type != b->type) return 0;
     switch (a->type) {
         case AST_NIL: return 1;
         case AST_BOOLEAN: return a->value.boolean == b->value.boolean;
-        case AST_FIXNUM: return a->value.fixnum == b->value.fixnum;
-        case AST_FLONUM: return a->value.flonum == b->value.flonum;
-        case AST_RATIONAL: return a->value.rational.numerator == b->value.rational.numerator &&
-                                  a->value.rational.denominator == b->value.rational.denominator;
         case AST_CHAR: return a->value.character == b->value.character;
         case AST_BYTEVECTOR: return a->value.bytevector.length == b->value.bytevector.length &&
                                     (!a->value.bytevector.length ||
                                      !memcmp(a->value.bytevector.data, b->value.bytevector.data,
                                              a->value.bytevector.length));
-        case AST_NUMBER_TEXT:
         case AST_STRING: return a->value.string.length == b->value.string.length &&
                                 !memcmp(a->value.string.data, b->value.string.data, a->value.string.length);
         default: return 0;
@@ -229,7 +251,7 @@ static int match(expansion_t *e, ast_node_t *p, ast_node_t *input, unsigned dept
     }
     if (p->type == AST_VECTOR)
         return input->type == AST_VECTOR && match(e, vector_items(e, p), vector_items(e, input), depth);
-    if (!ast_is_symbol(p)) return atom_equal(e, p, input);
+    if (!ast_is_symbol(p)) return atom_equal(p, input);
     ast_node_t *id = literal(e, p);
     if (id) return ast_is_symbol(input) && e->context.same_identifier(e->context.context, id, input);
     if (auxiliary(e, p, "_")) return 1;

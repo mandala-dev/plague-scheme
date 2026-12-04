@@ -2,6 +2,7 @@
 #define PSCM_EMBED_INTERNAL_H
 
 #include "eval.h"
+#include "compiled.h"
 #include "compiler/read.h"
 #include "compiler/syntax.h"
 #include "runtime/session.h"
@@ -11,6 +12,7 @@ enum { STEP_LIMIT = 10000, DEPTH_LIMIT = 128, ARGUMENT_LIMIT = SCM_APPLY_MAX_ARG
 
 typedef struct binding {
     scm_val value;
+    scm_val *compiled_slot;
     struct binding *origin;
     const char *introduced_from; /* original key within name, for a template alias */
     const char *syntax;
@@ -46,10 +48,18 @@ typedef struct {
     const scm_val *argv;
 } vm_call_roots_t;
 
+typedef struct declaration {
+    struct declaration *next;
+    ast_node_t *node;
+    pscm_vm *vm;
+    form_t *source;
+} declaration_t;
+
 struct pscm_vm {
     size_t gc_interval, gc_next;
     vm_boundary_t *boundaries;
     const vm_call_roots_t *gc_entry;
+    scm_val *const *compiled_roots;
     scm_runtime_session_t runtime;
     form_t *current_form;
     size_t source_forms, builtin_forms;
@@ -61,6 +71,8 @@ struct pscm_vm {
     pscm_include_resolver include_resolver;
     void *include_context;
     unsigned import_depth;
+    void (*compile_library)(void *context, form_t *source, scm_val name, environment_t *scope, declaration_t *declarations);
+    void *compiler_context;
     uint64_t expansion_id;
     pscm_handle *handles;
     unsigned steps;
@@ -102,6 +114,8 @@ void pscm_define_record(environment_t *env,ast_node_t *args);
 void pscm_trace_roots(scm_marker_t *marker, void *data);
 void pscm_schedule_gc(pscm_vm *vm);
 int pscm_is_machine_procedure(scm_val procedure);
+scm_val pscm_compiled_entry(pscm_vm *vm);
+scm_val pscm_parameterize_procedure(pscm_vm *vm);
 void pscm_install_control(pscm_vm *vm);
 void pscm_refresh_template_bindings(environment_t *expansion);
 void pscm_install_transformer(pscm_vm *vm, environment_t *dest, environment_t *definition,
@@ -110,6 +124,7 @@ ast_node_t *pscm_expand_transformer(pscm_vm *vm, environment_t *env, struct tran
                                      ast_node_t *use, form_t **owner, environment_t **expanded_env);
 int pscm_vm_library_available(void *vm, ast_node_t *name);
 scm_val pscm_evaluate_include(pscm_vm *vm, environment_t *env, ast_node_t *form, int fold_case);
+void pscm_register_compiled_library(pscm_vm *vm, const pscm_compiled_library *spec);
 void pscm_define_library(pscm_vm *vm, form_t *form);
 void pscm_import_libraries(pscm_vm *vm, environment_t *env, ast_node_t *form);
 #endif

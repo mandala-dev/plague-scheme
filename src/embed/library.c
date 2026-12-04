@@ -10,6 +10,7 @@ typedef struct vm_library {
     form_t *form;
     environment_t *exports;
     int initializing;
+    const pscm_compiled_slot *compiled;
 } vm_library_t;
 
 void pscm_vm_set_library_resolver(pscm_vm *vm, pscm_library_resolver resolve, void *context) {
@@ -71,6 +72,55 @@ void pscm_define_library(pscm_vm *vm, form_t *form) {
     scm_val name = library_name(declaration_name(form->node));
     if (find_library(vm, name)) pscm_eval_error(form->node, "duplicate library declaration");
     register_library(vm, form, name);
+}
+
+typedef struct {
+    size_t index;
+    const pscm_compiled_key *next;
+} syntax_keys_t;
+
+static void restore_key(void *context, ast_node_t *id) {
+    syntax_keys_t *keys = context;
+    if (keys->next->key && keys->index == keys->next->index) {
+        id->value.symbol.key = keys->next->key;
+        keys->next++;
+    }
+    keys->index++;
+}
+
+static void restore_library_syntax(ast_node_t *decls, const pscm_compiled_syntax *syntax) {
+    if (!syntax || !syntax->name) return;
+    for (; ast_is_pair(decls); decls = ast_cdr(decls)) {
+        ast_node_t *decl = ast_car(decls);
+        if (!pscm_named(ast_car(decl), "begin")) continue;
+        for (ast_node_t *p = ast_cdr(decl); ast_is_pair(p); p = ast_cdr(p)) {
+            ast_node_t *args = ast_cdr(ast_car(p));
+            if (!syntax->name) scm_runtime_error("invalid compiled macro inventory");
+            ast_car(args)->value.symbol.key = syntax->name;
+            syntax_keys_t keys = {0, syntax->keys};
+            syntax_identifiers(ast_car(ast_cdr(args)), restore_key, &keys);
+            if (keys.next->key) scm_runtime_error("invalid compiled macro key index");
+            syntax++;
+        }
+    }
+    if (syntax->name) scm_runtime_error("missing compiled macro");
+}
+
+void pscm_register_compiled_library(pscm_vm *vm, const pscm_compiled_library *spec) {
+    form_t *form = pscm_own_form(vm, NULL, spec->filename);
+    if (!form) scm_runtime_error("out of memory");
+    parser_t parser;
+    parser_init(&parser, spec->declaration, form->filename);
+    form->node = parser_parse(&parser);
+    if (parser.had_error || !form->node) {
+        pscm_release_form(vm, form);
+        scm_runtime_error("invalid compiled library: %s", parser.error_message);
+    }
+    scm_val name = library_name(declaration_name(form->node));
+    vm_library_t *lib = register_library(vm, form, name);
+    lib->compiled = spec->slots;
+    restore_library_syntax(ast_cdr(ast_cdr(form->node)), spec->syntax);
+    pscm_release_form(vm, form);
 }
 
 static vm_library_t *resolve_library(pscm_vm *vm, ast_node_t *node) {
@@ -136,13 +186,6 @@ static void export_bindings(environment_t *exports, environment_t *scope, ast_no
         alias(exports, external, binding);
     }
 }
-
-typedef struct declaration {
-    struct declaration *next;
-    ast_node_t *node;
-    pscm_vm *vm;
-    form_t *source;
-} declaration_t;
 
 static void release_declaration(void *data) {
     declaration_t *d = data;
@@ -232,7 +275,10 @@ static scm_val initialize_library(void *data, size_t argc, const scm_val *argv) 
         else if (!pscm_named(head, "begin") && !pscm_named(head, "export") && !pscm_named(head, "include") && !pscm_named(head, "include-ci"))
             pscm_eval_error(d->node, "unsupported library declaration");
     }
-    for (declaration_t *d = decls; d; d = d->next) {
+    for (const pscm_compiled_slot *s = lib->compiled; s && s->name; s++)
+        pscm_define(scope, s->name, SCM_VOID)->compiled_slot = s->value;
+    if (vm->compile_library) vm->compile_library(vm->compiler_context, lib->form, lib->name, scope, decls);
+    else for (declaration_t *d = decls; d; d = d->next) {
         vm->current_form = d->source;
         ast_node_t *head = ast_car(d->node);
         if (pscm_named(head, "begin")) pscm_sequence(vm, scope, ast_cdr(d->node));

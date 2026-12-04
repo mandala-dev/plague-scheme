@@ -239,6 +239,7 @@ void pscm_trace_roots(scm_marker_t *marker, void *data) {
     scm_mark_value(marker, vm->exit_value);
     for (size_t i = 0; i < 3; i++) scm_mark_value(marker, vm->port_parameters[i]);
     for (vm_boundary_t *b = vm->boundaries; b; b = b->previous) scm_mark_control(marker, &b->control);
+    for (scm_val *const *p = vm->compiled_roots; p && *p; p++) scm_mark_value(marker, **p);
     if (vm->gc_entry) {
         scm_mark_value(marker, vm->gc_entry->proc);
         for (size_t i = 0; i < vm->gc_entry->argc; i++) scm_mark_value(marker, vm->gc_entry->argv[i]);
@@ -788,7 +789,7 @@ int pscm_lookup(pscm_vm *vm, const char *name, scm_val *value, pscm_error *error
         snprintf(error->message, sizeof(error->message), "expected a value, found syntax: %s", name);
         return 0;
     }
-    *value = binding->value;
+    *value = binding->compiled_slot ? *binding->compiled_slot : binding->value;
     return 1;
 }
 
