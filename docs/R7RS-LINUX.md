@@ -12,9 +12,9 @@ The initial December 3, 2026 run used x86-64 Void Linux with kernel 6.18.66_1, g
 | Pinned Chibi assertions | 1,240/1,240 | 1,240/1,240 | 1,240/1,240 |
 | Generated C regression cases, per C compiler | 79/79 | 79/79 | — |
 
-All three generated coverage matrices match the Windows matrix row for row. Each records 1,349 passing evaluator rows and seven editorial or withdrawn entries. The Debug collection fixture sampled a peak managed heap of 1,166,284 bytes while discarding 50,000 strings of 4 KiB each with a 1 MiB collection interval. [Coverage matrix](qualification/windows-matrix.tsv) · [Collection fixture](../tests/embed/test_active_collection.c)
+All three generated coverage matrices match the Windows matrix row for row. Each records 1,349 passing evaluator rows and seven editorial or withdrawn entries. The Debug collection fixture sampled a peak managed heap of 1,166,284 bytes while discarding 50,000 strings of 4 KiB each with a 1 MiB collection interval. [Coverage matrix](https://github.com/mandala-dev/plague-scheme/blob/2036c81/docs/qualification/windows-matrix.tsv) · [Collection fixture](../tests/embed/test_active_collection.c)
 
-At qualification, the full 173-program compiler corpus yielded 79 passes and 94 failures with each C compiler. Clang and GCC passed the same cases as the Windows qualification. The roadmap tracks subsequent compiler parity work. [Qualification-era compiler results](qualification/windows-matrix.tsv) · [Compiler parity progress](R7RS-ROADMAP.md#milestone-7-implementation)
+At qualification, the full 173-program compiler corpus yielded 79 passes and 94 failures with each C compiler. Clang and GCC passed the same cases as the Windows qualification. The roadmap tracks subsequent compiler parity work. [Qualification-era compiler results](https://github.com/mandala-dev/plague-scheme/blob/2036c81/docs/qualification/windows-matrix.tsv) · [Compiler parity progress](R7RS-ROADMAP.md#milestone-7-implementation)
 
 ## Scheme-to-C parity runs
 

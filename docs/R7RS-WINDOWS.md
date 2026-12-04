@@ -19,6 +19,14 @@ Running the original upstream assertions exposed failures in sections 4.2, 6.2 a
 
 The [Windows matrix](qualification/windows-matrix.tsv) joins 137 named grammar productions, 342 procedure signatures printed in chapter 6, 114 semantic observations, 33 numbered errata entries, the 557 bindings and the portable cases to executable evidence. A row passes when all its linked evaluator gates pass. Profile choices, allowed outcomes, host diagnostics, editorial entries and the disputed numeric example carry their own labels. The signatures inventory follows the report's printed headings. The bindings inventory also exercises the composed accessors abbreviated in the report. The optional-argument fixture checks omitted and supplied bounds, comparators, ports, radices, and numeric arguments. The compiler column records measurements for standalone programs. [Grammar](../tests/conformance/grammar.tsv) · [Signatures](../tests/conformance/signatures.tsv) · [Semantic obligations](../tests/conformance/semantics.tsv) · [Errata dispositions](../tests/conformance/errata.tsv) · [Binding predicates](../tests/conformance/binding-behavior.tsv)
 
+## December 4 compiler qualification
+
+The native x86-64 Windows Server 2022 workflow tested commit `3da63206d8e867ecd734deebbaaebb583bd39888`, with source and test SHA-256 `3936de23c0d9967c140c69d832cb54ef23ba179a48b77ee491438a72293cb8c4`. Debug and Release each passed all 29 gates. Generated C passed all 173 portable cases, 1,240 Chibi assertions and 557 prefixed binding probes. The compiler scope matched the exact exports of all 16 standard libraries. Sanitized passed all 21 evaluator gates. Its test selection covers the evaluator only. [Windows run and artifacts](https://github.com/mandala-dev/plague-scheme/actions/runs/47299921750)
+
+The Debug and Release matrices are identical. Each records 1,349 passing evaluator rows and 1,346 passing compiler rows. Two compiler rows remain unmeasured (collection and persistent REPL recovery), and per-VM host services have partial compiler evidence. Seven editorial or withdrawn rows apply to neither engine. [Windows coverage matrix](qualification/windows-matrix.tsv)
+
+The preceding run on `2036c81` passed the evaluator gates and the portable compiler corpus. Seven compiler fixtures failed at link time in each of Debug and Release. Generated C linked against the CMake embedding archive now selects the matching dynamic Microsoft C runtime and excludes the static runtime implicitly requested by Clang’s linker driver. [Original Windows run](https://github.com/mandala-dev/plague-scheme/actions/runs/47296063557)
+
 ## Reproduce the results
 
 Run the following from the repository root with 64-bit LLVM, CMake, Ninja, Python, the Visual Studio C++ tools and the Windows SDK installed.
