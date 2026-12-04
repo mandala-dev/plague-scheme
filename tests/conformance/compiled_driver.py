@@ -9,6 +9,7 @@ ROOT = Path(__file__).resolve().parents[2]
 def compiler_options(parser):
     parser.add_argument("--compiler", type=Path)
     parser.add_argument("--cc", default="clang")
+    parser.add_argument("--cc-arg", action="append", default=[])
     parser.add_argument("--runtime", type=Path, help="CMake-built runtime archive")
 
 
@@ -17,7 +18,7 @@ def run_program(args, program, arguments=(), *, timeout=30, env=None, runner_arg
         generated = program.with_suffix(".c")
         executable = program.with_suffix(".exe" if os.name == "nt" else ".run")
         commands = [[args.compiler.resolve(), program, "-o", generated],
-                    [args.cc, generated, args.runtime.resolve(), "-I", ROOT / "src",
+                    [args.cc, *args.cc_arg, generated, args.runtime.resolve(), "-I", ROOT / "src",
                      *([] if os.name == "nt" else ["-lm"]), "-o", executable],
                     [executable, *arguments]]
     else:

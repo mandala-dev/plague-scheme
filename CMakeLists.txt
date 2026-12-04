@@ -117,9 +117,13 @@ if(CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR)
                 --runner $<TARGET_FILE:pscm-eval> --runner-arg=--steps --runner-arg=30000000)
             find_program(PSCM_TEST_CLANG clang)
             if(PSCM_TEST_CLANG)
+                if(WIN32 AND CMAKE_C_SIMULATE_ID STREQUAL "MSVC")
+                    # Link generated C against the same dynamic CRT as the CMake archive.
+                    set(generated_crt "--cc-arg=-fms-runtime-lib=dll$<$<CONFIG:Debug>:_dbg>")
+                endif()
                 function(add_compiled_suite name script cc)
                     add_test(NAME ${name} COMMAND ${Python3_EXECUTABLE} "${corpus}/${script}"
-                        --compiler $<TARGET_FILE:pscm> --cc ${cc}
+                        --compiler $<TARGET_FILE:pscm> --cc ${cc} ${generated_crt}
                         --runtime $<TARGET_FILE:plague_scheme_embed> ${ARGN})
                 endfunction()
                 add_compiled_suite(compiler_chibi run_chibi.py ${PSCM_TEST_CLANG})
