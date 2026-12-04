@@ -17,7 +17,7 @@
 ## Resume from the December 4 Linux qualification
 
 - Use the [Linux report](docs/R7RS-LINUX.md) and [coverage matrix](docs/qualification/linux-matrix.tsv) for compiler evidence. Four previously open obligations now have gates for read-error recovery, numeric and serialized-datum bounds, conflicting imports, and exact exports across all 16 standard libraries.
-- Three compiler rows still have incomplete evidence. The generated VM's collection fixture checks reachability during allocation. The Linux report also records a standalone reclamation measurement. A recurring compiler gate remains open. Persistent REPL submissions and per-VM host service overrides use separate entry points. Keep their evaluator evidence distinct from generated executable results.
+- The recurring compiler_collection gate checks live values after allocating more than the managed heap limit. On Linux it also checks heap decreases, peak and final heap bytes, and source-form cleanup. Two compiler rows still have incomplete evidence. Persistent REPL submissions and per-VM host service overrides use separate entry points. Keep their evaluator evidence distinct from generated executable results.
 
 - Run the three Linux configurations sequentially with `./tools/qualify-linux.sh` and the arguments `Debug`, `Release` and `Sanitized` when qualifying the next source revision. Windows Debug and Release qualification passed on 3da6320. The Sanitized Windows configuration covers evaluator gates. Use the Windows commands above and record results against the revision tested.
 

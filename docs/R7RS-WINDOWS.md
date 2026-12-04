@@ -23,9 +23,13 @@ The [Windows matrix](qualification/windows-matrix.tsv) joins 137 named grammar p
 
 The native x86-64 Windows Server 2022 workflow tested commit `3da63206d8e867ecd734deebbaaebb583bd39888`, with source and test SHA-256 `3936de23c0d9967c140c69d832cb54ef23ba179a48b77ee491438a72293cb8c4`. Debug and Release each passed all 29 gates. Generated C passed all 173 portable cases, 1,240 Chibi assertions and 557 prefixed binding probes. The compiler scope matched the exact exports of all 16 standard libraries. Sanitized passed all 21 evaluator gates. Its test selection covers the evaluator only. [Windows run and artifacts](https://github.com/mandala-dev/plague-scheme/actions/runs/47299921750)
 
-The Debug and Release matrices are identical. Each records 1,349 passing evaluator rows and 1,346 passing compiler rows. Two compiler rows remain unmeasured (collection and persistent REPL recovery), and per-VM host services have partial compiler evidence. Seven editorial or withdrawn rows apply to neither engine. [Windows coverage matrix](qualification/windows-matrix.tsv)
+The Debug and Release matrices are identical. Each records 1,349 passing evaluator rows and 1,346 passing compiler rows. Two compiler rows remain unmeasured (collection and persistent REPL recovery), and per-VM host services have partial compiler evidence. Seven editorial or withdrawn rows apply to neither engine. [December 4 qualification matrix](https://github.com/mandala-dev/plague-scheme/blob/2b6a844/docs/qualification/windows-matrix.tsv)
 
 The preceding run on `2036c81` passed the evaluator gates and the portable compiler corpus. Seven compiler fixtures failed at link time in each of Debug and Release. Generated C linked against the CMake embedding archive now selects the matching dynamic Microsoft C runtime and excludes the static runtime implicitly requested by Clang’s linker driver. [Original Windows run](https://github.com/mandala-dev/plague-scheme/actions/runs/47296063557)
+
+## Recurring compiled collection check
+
+At `591dee9`, Debug and Release each passed 30/30 gates. The generated collection fixture retained a live pair and verified its contents after discarding over 195 MiB of strings in a VM with a 64 MiB managed heap limit. Sanitized passed its 21 evaluator gates. The Debug and Release matrices each record 1,347 passing compiler rows. Persistent REPL recovery is unmeasured for the compiler, and per-VM host services have partial evidence. [CI results](https://github.com/mandala-dev/plague-scheme/actions/runs/47310383972) · [Windows coverage matrix](qualification/windows-matrix.tsv)
 
 ## Reproduce the results
 
