@@ -292,7 +292,9 @@ clang build/test.c build/native/libplague_scheme_embed.a -Isrc -lm -o build/test
 
 ## License
 
-MIT License
+[MIT License](LICENSE)
+
+Bundled Unicode data and Chibi test fixtures carry their own notices. [Unicode license](src/runtime/UNICODE-LICENSE.txt) and [Chibi license](tests/conformance/chibi/COPYING).
 
 ## Acknowledgments
 
