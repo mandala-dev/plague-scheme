@@ -108,6 +108,14 @@ def compiler_evidence(matrix):
     return evidence
 
 
+# These contracts belong to the REPL driver and the configurable C host API.
+# Generated main runs once and owns its VM with process-default services.
+HOST_ONLY = {
+    "A persistent REPL continues after incomplete or erroneous submissions and prints multiple values",
+    "Host command line, environment, file and clock operations deliver per-VM values",
+}
+
+
 def compiler_status(tokens, gates, actual, compiled):
     equivalents = {
         "evaluator_bindings": "compiler_bindings",
@@ -145,7 +153,11 @@ def main():
     parser.add_argument("--output", type=Path)
     parser.add_argument("--require-pass", action="store_true",
                         help="fail if any evaluator gate is missing, skipped or failed")
+    parser.add_argument("--require-compiler-pass", choices=("linux", "windows"),
+                        help="require all applicable compiler rows and platform regression gates")
     args = parser.parse_args()
+    if args.require_compiler_pass and not args.ctest_junit:
+        parser.error("--require-compiler-pass needs --ctest-junit")
     matrix, gates, compiled = inventory()
     overrides = compiler_evidence(matrix)
     actual = {}
@@ -158,23 +170,38 @@ def main():
     if args.require_pass:
         missing = {gate for gate in gates.values() if actual.get(gate) != "PASS"}
         require(not missing, f"unqualified evaluator gates {sorted(missing)}")
+    require(HOST_ONLY <= {key for kind, key, _, _, oracle, *_ in matrix
+                          if kind == "semantic" and oracle == "host"}, "stale host-only inventory")
+    records = []
+    failures = []
+    for kind, key, section, lib, oracle, obs, evidence in matrix:
+        status = "n/a"
+        if evidence != "-":
+            results = {actual.get(gates[t], "unmeasured") for t in evidence.split()}
+            status = ",".join(sorted(results))
+        baseline = compiled[key]["status"] if kind == "portable" else "unmeasured"
+        tests = overrides.get((kind, key))
+        applicable = evidence != "-" and not (kind == "semantic" and key in HOST_ONLY)
+        measured = "n/a"
+        if applicable:
+            if tests:
+                measured = ",".join(sorted({actual.get(test, "unmeasured") for test in tests}))
+            else:
+                measured = compiler_status(evidence.split(), gates, actual, compiled)
+            if measured != "PASS":
+                failures.append(f"{kind} {key} ({measured})")
+        records.append((kind, key, section, lib, oracle, obs, evidence, status, baseline, measured,
+                        " ".join(tests or ())))
+    if args.require_compiler_pass:
+        if args.require_compiler_pass == "linux" and actual.get("compiler_regressions_gcc") != "PASS":
+            failures.append("compiler_regressions_gcc")
+        require(not failures, f"unqualified compiler rows or gates: {', '.join(failures)}")
     if args.output:
         with args.output.open("w", encoding="utf-8", newline="") as stream:
             writer = csv.writer(stream, delimiter="\t", lineterminator="\n", quoting=csv.QUOTE_MINIMAL)
             writer.writerow(("kind", "id", "section", "library", "oracle", "observation",
                              "evidence", "evaluator", "compiler_baseline", "compiler", "compiler_gates"))
-            for kind, key, section, lib, oracle, obs, evidence in matrix:
-                status = "n/a"
-                if evidence != "-":
-                    results = {actual.get(gates[t], "unmeasured") for t in evidence.split()}
-                    status = ",".join(sorted(results))
-                compiler = compiled[key]["status"] if kind == "portable" else "unmeasured"
-                measured = "n/a" if evidence == "-" else compiler_status(evidence.split(), gates, actual, compiled)
-                tests = overrides.get((kind, key))
-                if tests:
-                    measured = ",".join(sorted({actual.get(test, "unmeasured") for test in tests}))
-                writer.writerow((kind, key, section, lib, oracle, obs, evidence, status, compiler, measured,
-                                 " ".join(tests or ())))
+            writer.writerows(records)
     print(", ".join(f"{n} {k}" for k, n in Counter(r[0] for r in matrix).items()))
     print("Source and test SHA-256", fingerprint())
 

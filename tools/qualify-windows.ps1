@@ -47,5 +47,7 @@ if ($Configuration -eq 'Sanitized') {
 Run cmake $configure
 Run cmake @('--build', $BuildDirectory, '--parallel', '4')
 Run ctest $tests
-Run python @("$root/tests/conformance/coverage.py", '--ctest-junit', $junit,
+$coverage = @("$root/tests/conformance/coverage.py", '--ctest-junit', $junit,
              '--require-pass', '--output', "$BuildDirectory/coverage.tsv")
+if ($Configuration -ne 'Sanitized') { $coverage += @('--require-compiler-pass', 'windows') }
+Run python $coverage

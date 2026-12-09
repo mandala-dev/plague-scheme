@@ -58,3 +58,4 @@ semantic	Supported numeric and source bounds return a diagnostic to the host	com
 semantic	Conflicting imports leave the host namespace consistent	compiler_libraries compiler_semantics
 semantic	All standard libraries expose exactly their inventoried bindings	compiler_libraries
 semantic	Reachable objects survive collection and unreachable objects are reclaimed	compiler_collection
+semantic	Standalone programs use process arguments, environment variables, files and clocks	compiler_cli compiler_regressions
