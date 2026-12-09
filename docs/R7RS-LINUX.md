@@ -44,6 +44,10 @@ At `591dee9`, Debug and Release each passed 31/31 gates and Sanitized passed 23/
 
 On `aa99b7db52a9e9de7bb2ffdbadd83fdeabd68170` (source and tests SHA-256 `2d8fa65018275cf0d54c2a15f727c527d4fe3882155e35a30699abdafc24d496`), Debug and Release each passed 31/31 gates, including the Clang and GCC portable corpora. Sanitized passed 23/23 gates. Both full matrices record 1,350 passing evaluator rows and 1,348 passing compiler rows. Seven editorial or withdrawn entries apply to neither engine. The compiler has two further host-only exclusions. The standalone service row requires CLI and portable tests, while the evaluator’s per-VM override row requires both public host fixtures. [Linux CI and artifacts](https://github.com/mandala-dev/plague-scheme/actions/runs/48264566645) · [Coverage matrix](qualification/linux-matrix.tsv) · [Scope and rationale](R7RS-ROADMAP.md#milestone-8-release-qualification)
 
+## Version 0.1.0
+
+Release qualification tested source commit `7913f7009c78c217a88ecece15ee40dec6f2a8ef`, source and test SHA-256 `6929840d64e1ae652aa03acb2ebc5924c64593268f5c7f2e6e5e40f49980dc64`. Debug and Release each passed 32/32 gates, including the GCC corpus. Sanitized passed 24/24 gates, including the compiled REPL transcript. The full matrix records 1,350 passing evaluator rows and 1,349 passing compiler rows. Programs built with `pscm --repl` now cover the persistent REPL row through the generated executable. Per-VM service overrides remain specific to embedding hosts. [Linux CI results](https://github.com/mandala-dev/plague-scheme/actions/runs/48266711626) · [Release matrix](qualification/linux-matrix.tsv)
+
 ## Reproduce the checks
 
 Run from the repository root with Clang and Clang++, their sanitizer runtimes, GCC, CMake 3.21 or later, Ninja, and Python 3 installed.

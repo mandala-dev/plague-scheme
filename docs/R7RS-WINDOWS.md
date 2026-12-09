@@ -35,6 +35,10 @@ At `591dee9`, Debug and Release each passed 30/30 gates. The generated collectio
 
 On `aa99b7db52a9e9de7bb2ffdbadd83fdeabd68170` (source and tests SHA-256 `2d8fa65018275cf0d54c2a15f727c527d4fe3882155e35a30699abdafc24d496`), Debug and Release each passed 30/30 gates and produced the same coverage matrix as Linux. All 1,350 applicable evaluator rows and 1,348 applicable compiler rows passed. Sanitized passed all 21 evaluator gates. The release check preserves the REPL and per-VM override obligations for the evaluator and independently requires default process, file and clock behavior for standalone executables. [Windows CI and artifacts](https://github.com/mandala-dev/plague-scheme/actions/runs/48264566635) · [Coverage matrix](qualification/windows-matrix.tsv) · [Scope and rationale](R7RS-ROADMAP.md#milestone-8-release-qualification)
 
+## Version 0.1.0
+
+Release qualification tested source commit `7913f7009c78c217a88ecece15ee40dec6f2a8ef`, source and test SHA-256 `6929840d64e1ae652aa03acb2ebc5924c64593268f5c7f2e6e5e40f49980dc64`. Debug and Release each passed 31/31 gates, including the compiled REPL transcript. Sanitized passed its 21 evaluator gates. The full matrix records 1,350 passing evaluator rows and 1,349 passing compiler rows. Programs built with `pscm --repl` now cover the persistent REPL row through the generated executable. Per-VM service overrides remain specific to embedding hosts. [Windows CI results](https://github.com/mandala-dev/plague-scheme/actions/runs/48266711735) · [Release matrix](qualification/windows-matrix.tsv)
+
 ## Reproduce the results
 
 Run the following from the repository root with 64-bit LLVM, CMake, Ninja, Python, the Visual Studio C++ tools and the Windows SDK installed.
