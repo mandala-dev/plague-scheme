@@ -96,7 +96,7 @@ section	oracle	observation	evidence
 6.13.3	required	Write and write-shared emit readable data with preserved cyclic or repeated structure	write-roundtrip binding:write:write-shared stress:datums
 6.13.3	required	Output operations honor character ranges and binary slices	write-string-range binary-slices
 6.13.3	profile	Display uses the implementation's human-readable rendering for compound data	display-compound
-6.14	host	Host command line, environment, file and clock operations deliver per-VM values	host:evaluator_services
+6.14	host	Host command line, environment, file and clock operations deliver per-VM values	host:evaluator_services host:evaluator_exit
 6.14	required	Standalone programs use process arguments, environment variables, files and clocks	host:evaluator_cli file-roundtrip jiffy-units time-types
 6.14	required	Exit unwinds dynamic extents and emergency exit returns immediately to the host	host:evaluator_exit
 6.14	required	Load evaluates in the supplied environment or the interaction environment by default	load-default-env host:evaluator_services
