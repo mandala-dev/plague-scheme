@@ -40,9 +40,43 @@ void pscm_release_environment(environment_t *env) {
     scm_session_free(env);
 }
 
+/* The VM's two persistent outer scopes hold hundreds of names. Lexical
+   scopes stay small and keep their original list representation. */
+enum { GLOBAL_BUCKETS = 256 };
+
+static environment_t *make_global_environment(environment_t *parent) {
+    environment_t *env = scm_session_object(sizeof(*env) + GLOBAL_BUCKETS * sizeof(binding_t *),
+                                             trace_environment, NULL);
+    env->parent = parent;
+    env->buckets = (binding_t **)(env + 1);
+    return env;
+}
+
+static unsigned binding_bucket(const char *name) {
+    uint32_t hash = 2166136261u;
+    for (const unsigned char *p = (const unsigned char *)name; *p; ++p)
+        hash = (hash ^ *p) * 16777619u;
+    return hash % GLOBAL_BUCKETS;
+}
+
+void pscm_link_binding(environment_t *env, binding_t *binding) {
+    binding->next = env->bindings;
+    env->bindings = binding;
+    if (env->buckets) {
+        binding_t **head = &env->buckets[binding_bucket(binding->name)];
+        binding->bucket_next = *head;
+        *head = binding;
+    }
+}
+
 static binding_t *local_binding(environment_t *env, const char *name) {
-    for (binding_t *b = env->bindings; b; b = b->next)
-        if (!strcmp(b->name, name)) return b;
+    if (env->buckets) {
+        for (binding_t *b = env->buckets[binding_bucket(name)]; b; b = b->bucket_next)
+            if (!strcmp(b->name, name)) return b;
+    } else {
+        for (binding_t *b = env->bindings; b; b = b->next)
+            if (!strcmp(b->name, name)) return b;
+    }
     return NULL;
 }
 
@@ -92,8 +126,7 @@ binding_t *pscm_define(environment_t *env, const char *name, scm_val value) {
     binding = scm_session_object(sizeof(*binding) + size, trace_binding, NULL);
     memcpy(binding->name, name, size);
     binding->value = value;
-    binding->next = env->bindings;
-    env->bindings = binding;
+    pscm_link_binding(env, binding);
     return binding;
 }
 
@@ -123,8 +156,7 @@ void pscm_publish_definitions(environment_t *env, environment_t *prepared) {
             replace_value(old, b->value);
             scm_session_free(b);
         } else {
-            b->next = dest->bindings;
-            dest->bindings = b;
+            pscm_link_binding(dest, b);
         }
     }
     pscm_release_environment(prepared);
@@ -466,7 +498,7 @@ static scm_val initialize(void *data, size_t argc, const scm_val *argv) {
     vm->runtime.input_port = scm_make_port(streams->input, flags | SCM_PORT_INPUT, "<input>");
     vm->runtime.output_port = scm_make_port(streams->output, flags | SCM_PORT_OUTPUT, "<output>");
     vm->runtime.error_port = scm_make_port(streams->diagnostics, flags | SCM_PORT_OUTPUT, "<error>");
-    vm->global = pscm_make_environment(NULL);
+    vm->global = make_global_environment(NULL);
     static const char program[] = "plague-scheme";
     vm->command_line_reversed = scm_cons(scm_make_string(program, sizeof(program) - 1), SCM_NIL);
     vm->environment_reversed = SCM_NIL;
@@ -501,6 +533,7 @@ static scm_val initialize(void *data, size_t argc, const scm_val *argv) {
                                          "let*-values",
                                          "parameterize",
                                          "guard",
+                                         "case",
                                          "cond",
                                          "else",
                                          "=>",
@@ -533,7 +566,7 @@ static scm_val initialize(void *data, size_t argc, const scm_val *argv) {
     vm->builtins = vm->global;
     for (binding_t *b = vm->builtins->bindings; b; b = b->next)
         b->builtin = 1;
-    vm->global = pscm_make_environment(vm->builtins);
+    vm->global = make_global_environment(vm->builtins);
     return SCM_VOID;
 }
 

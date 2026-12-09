@@ -3,7 +3,7 @@ setlocal
 pushd "%~dp0" || exit /b 1
 
 git add -A -- . || goto :failed
-git commit -m "Verify compiler import scopes and Linux error recovery" -m "Compare all standard library exports, exercise generated program diagnostics and import recovery, and record Linux qualification and remaining host coverage." || goto :failed
+git commit -m "Speed up evaluator global lookup and case dispatch" -m "Index persistent bindings, exercise native case through the embedding API, and link the playable examples." || goto :failed
 git push origin main || goto :failed
 
 popd

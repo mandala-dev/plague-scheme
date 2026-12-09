@@ -82,7 +82,7 @@ typedef enum {
     REENTER,
     GUARD_CLAUSES,
     RERAISE,
-    COND_TEST,
+    COND_TEST, CASE_KEY,
     ARROW,
     MAPPED,
     VECTOR_RESULT,
@@ -671,6 +671,40 @@ static void clauses(machine_t *m, ast_node_t *rest, scm_val retry, scm_val objec
     }
 }
 
+static void case_clauses(machine_t *m, ast_node_t *rest) {
+    scm_val key = m->value;
+    if (scm_values_count(key) != 1) pscm_eval_error(rest, "case key requires one value");
+    for (; ast_is_pair(rest); rest = ast_cdr(rest)) {
+        tick(m->vm);
+        ast_node_t *clause = ast_car(rest);
+        if (!pscm_form_length(clause, clause)) pscm_eval_error(clause, "empty case clause");
+        ast_node_t *datums = ast_car(clause), *body = ast_cdr(clause);
+        int matched = auxiliary(m->env, datums, "else");
+        if (matched) {
+            if (!ast_is_nil(ast_cdr(rest))) pscm_eval_error(clause, "case else clause must be last");
+        } else {
+            pscm_form_length(datums, clause);
+            for (; ast_is_pair(datums); datums = ast_cdr(datums)) {
+                if (scm_eqv(key, scm_datum_value(ast_car(datums))) == SCM_TRUE) {
+                    matched = 1;
+                    break;
+                }
+            }
+        }
+        if (!matched) continue;
+        if (ast_is_pair(body) && auxiliary(m->env, ast_car(body), "=>")) {
+            if (pscm_form_length(body, clause) != 2) pscm_eval_error(clause, "case => expects one recipient");
+            frame_t *f = push(m, ARROW);
+            f->args[f->count++] = key;
+            eval(m, m->env, ast_car(ast_cdr(body)));
+        } else {
+            sequence(m, m->env, body);
+        }
+        return;
+    }
+    deliver(m, SCM_VOID);
+}
+
 static void parameters(machine_t *m, ast_node_t *args);
 static void evaluate(machine_t *m) {
     tick(m->vm);
@@ -725,6 +759,10 @@ static void evaluate(machine_t *m) {
         frame_t *f = push(m, ARGUMENTS);
         f->rest = args;
         eval(m, m->env, head);
+    } else if (!strcmp(k, "case")) {
+        if (!n) pscm_eval_error(node, "case expects a key");
+        push(m, CASE_KEY)->rest = ast_cdr(args);
+        eval(m, m->env, ast_car(args));
     } else if (!strcmp(k, "quote")) {
         if (n != 1)
             pscm_eval_error(node, "quote expects one datum");
@@ -1510,6 +1548,9 @@ static void resume(machine_t *m) {
             eval(m, m->env, ast_car(ast_cdr(rest)));
         else
             deliver(m, SCM_VOID);
+        return;
+    case CASE_KEY:
+        case_clauses(m, rest);
         return;
     case GUARD_CLAUSES: {
         environment_t *env = pscm_make_environment(m->env);

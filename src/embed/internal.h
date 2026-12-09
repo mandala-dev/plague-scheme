@@ -18,12 +18,13 @@ typedef struct binding {
     const char *syntax;
     struct transformer *transformer;
     int writable_alias, uninitialized, builtin;
-    struct binding *next;
+    struct binding *next, *bucket_next;
     char name[];
 } binding_t;
 
 typedef struct environment {
     binding_t *bindings;
+    binding_t **buckets;
     struct environment *parent, *definition_site;
     int captured, immutable;
 } environment_t;
@@ -92,6 +93,7 @@ struct pscm_vm {
 
 environment_t *pscm_make_environment(environment_t *parent);
 binding_t *pscm_find_binding(environment_t *env, const char *name);
+void pscm_link_binding(environment_t *env, binding_t *binding);
 binding_t *pscm_define(environment_t *env, const char *name, scm_val value);
 environment_t *pscm_definition_scope(environment_t *env, const char *name);
 void pscm_reserve_definition(environment_t *env, ast_node_t *name, ast_node_t *source);

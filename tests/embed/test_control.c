@@ -106,6 +106,19 @@ int main(void) {
     CHECK(pscm_eval(vm, "mapped-replay", "(k 9)", &value, &error) == PSCM_OK);
     CHECK(scm_to_fixnum(scm_car(value)) == 1 && scm_to_fixnum(scm_car(scm_cdr(value))) == 9 &&
           scm_to_fixnum(scm_car(scm_cdr(scm_cdr(value)))) == 3);
+    CHECK(pscm_eval_program(vm, "case-bindings",
+        "(import (rename (scheme base) (case choose) (=> send) (else otherwise)))"
+        "(let ((calls 0) (case +) (=> 9))"
+        " (and (= (choose (begin (set! calls (+ calls 1)) 2)"
+        "           ((2.0) (error \"inexact key\")) ((1 2) send (lambda (k) (case k 3)))) 5)"
+        "      (= calls 1) (= (choose 3 (otherwise send (lambda (k) (+ k 4)))) 7)"
+        "      (= (choose 'x ((x) =>)) 9)))", &value, &error) == PSCM_OK && value == SCM_TRUE);
+    CHECK(pscm_eval(vm, "case-capture",
+        "(case (call/cc (lambda (c) (set! k c) 1)) ((1) 'first) ((2) => (lambda (v) (+ 5 v))))",
+        &value, &error) == PSCM_OK);
+    CHECK(pscm_vm_collect(vm));
+    CHECK(pscm_eval(vm, "case-resume", "(k 2)", &value, &error) == PSCM_OK && scm_to_fixnum(value) == 7);
+    CHECK(pscm_eval(vm, "case-values", "(case (values 1 2) (else 'bad))", &value, &error) == PSCM_ERROR);
     pscm_vm_destroy(vm);
     return 0;
 }

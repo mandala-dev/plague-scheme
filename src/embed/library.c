@@ -527,8 +527,7 @@ void pscm_import_libraries(pscm_vm *vm, environment_t *env, ast_node_t *form) {
         binding_t *existing = pscm_find_binding(env, b->name);
         if (existing && (existing == b->origin || existing->origin == b->origin)) scm_session_free(b);
         else {
-            b->next = env->bindings;
-            env->bindings = b;
+            pscm_link_binding(env, b);
         }
     }
     pscm_release_environment(imports);

@@ -105,6 +105,10 @@ The evaluator supports user libraries, renamed macro and procedure imports,
 and includes relative to the source file. Hosts can supply both library and
 include source from memory. [Embedding guide](docs/EMBEDDING.md#library-system)
 
+### Playable embedding examples
+
+[SDL Breakout](https://github.com/mandala-dev/plague-scheme-examples/tree/main/sdl-breakout) runs its game rules in a persistent Scheme VM. The SDL host supplies input, graphics, and audio. [Cavern](https://github.com/mandala-dev/plague-scheme-examples/tree/main/cavern) uses the same embedding API for a room-based adventure with flight, combat, equipment and checkpoints.
+
 ## Supported R7RS Features
 
 The compiler also provides a small R7RS-large hash-table extension for string-keyed maps and other comparator-defined keys. See the [hash-table example](docs/EMBEDDING.md#hash-tables).

@@ -15,8 +15,10 @@
 "     (if (memv key '(datum ...)) (proc key) (%case key rest ...)))\n"
 "    ((_ key ((datum ...) body ...) rest ...)\n"
 "     (if (memv key '(datum ...)) (begin body ...) (%case key rest ...)))))\n"
+#ifndef PSCM_NATIVE_CASE
 "(define-syntax case\n"
 "  (syntax-rules () ((_ expr clause ...) (let ((key expr)) (%case key clause ...)))))\n"
+#endif
 "(define-syntax %do-step\n"
 "  (syntax-rules () ((_ var) var) ((_ var step) step)))\n"
 "(define-syntax do\n"
