@@ -47,6 +47,7 @@ typedef struct {
     int lambda_counter;
     uint64_t evaluator_imports;
     const module_image_t *modules;
+    struct macro_env *repl_scope;
     int cont_counter;        // Counter for continuation closures
     int indent;
     int had_error;

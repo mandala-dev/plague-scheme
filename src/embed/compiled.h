@@ -32,4 +32,7 @@ typedef struct {
 
 int pscm_run_compiled(char **argv, const pscm_compiled_import *imports, scm_val *const *roots,
                       const pscm_compiled_library *libraries, void (*program)(void));
+int pscm_run_compiled_repl(char **argv, const pscm_compiled_import *imports, scm_val *const *roots,
+                           const pscm_compiled_library *libraries, const pscm_compiled_slot *bindings,
+                           void (*program)(void));
 #endif

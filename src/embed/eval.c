@@ -77,7 +77,8 @@ static void replace_value(binding_t *binding, scm_val value) {
     binding->syntax = NULL;
     binding->transformer = NULL;
     binding->uninitialized = 0;
-    binding->value = value;
+    if (binding->compiled_slot) *binding->compiled_slot = value;
+    else binding->value = value;
 }
 
 binding_t *pscm_define(environment_t *env, const char *name, scm_val value) {

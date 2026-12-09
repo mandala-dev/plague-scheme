@@ -83,10 +83,10 @@ Debug and Release qualification requires passing evaluator and compiler evidence
 
 | Host contract | Entry point and evidence |
 | --- | --- |
-| Persistent REPL submissions | The REPL driver accepts successive submissions and owns incomplete-input recovery and result printing. A generated executable starts once and has no REPL submission API. The evaluator CLI and public host fixtures cover this contract. |
+| Persistent REPL submissions | The REPL driver and programs generated with `pscm --repl` share the evaluator input loop. The compiler REPL gate exercises compiled bindings, incomplete submissions, error recovery and multiple values. |
 | Per-VM service overrides | An embedding host configures its VM through the public C API. A generated executable owns its VM and receives the process defaults. A separate required row tests arguments, environment variables, file operations and clock procedures in standalone programs. |
 
-The two host contracts are inapplicable to the standalone compiler driver. The evaluator still requires both. Numeric bounds, Unicode behavior and memory limits are documented in the [data and numeric profile](DATA-NUMERIC-PROFILE.md) and [embedding guide](EMBEDDING.md).
+Per-VM service overrides remain specific to embedding hosts. The evaluator requires both contracts. Numeric bounds, Unicode behavior and memory limits are documented in the [data and numeric profile](DATA-NUMERIC-PROFILE.md) and [embedding guide](EMBEDDING.md).
 
 ## Milestones in dependency order
 

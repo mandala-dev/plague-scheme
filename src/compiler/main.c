@@ -37,6 +37,7 @@ static void print_usage(const char *prog) {
     fprintf(stderr, "Options:\n");
     fprintf(stderr, "  -o <file>    Output file (default: stdout)\n");
     fprintf(stderr, "  -L <dir>     Add library search path\n");
+    fprintf(stderr, "  --repl       Start an evaluator REPL after compiled initialization\n");
     fprintf(stderr, "  --list-imports List imported names after expansion\n");
     fprintf(stderr, "  -t           Tokenize only (debug)\n");
     fprintf(stderr, "  -p           Parse only (debug)\n");
@@ -47,6 +48,7 @@ int main(int argc, char **argv) {
     const char *input_file = NULL;
     const char *output_file = NULL;
     int tokenize_only = 0;
+    int interactive = 0;
     int list_imports = 0;
     int parse_only = 0;
     char **lib_paths = NULL;
@@ -68,6 +70,8 @@ int main(int argc, char **argv) {
             num_lib_paths++;
             lib_paths = realloc(lib_paths, num_lib_paths * sizeof(char *));
             lib_paths[num_lib_paths - 1] = argv[++i];
+        } else if (strcmp(argv[i], "--repl") == 0) {
+            interactive = 1;
         } else if (strcmp(argv[i], "--list-imports") == 0) {
             list_imports = 1;
         } else if (strcmp(argv[i], "-t") == 0) {
@@ -221,6 +225,7 @@ int main(int argc, char **argv) {
     } else {
         expanded = lower_control(macro_env, expanded, &program_count);
         codegen_init(&cg, out, input_file);
+        cg.repl_scope = interactive ? macro_env : NULL;
         cg.modules = compiler_module_images(modules);
         codegen_emit_program(&cg, expanded, program_count);
         codegen_destroy(&cg);

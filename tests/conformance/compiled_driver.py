@@ -13,11 +13,12 @@ def compiler_options(parser):
     parser.add_argument("--runtime", type=Path, help="CMake-built runtime archive")
 
 
-def run_program(args, program, arguments=(), *, timeout=30, env=None, runner_args=()):
+def run_program(args, program, arguments=(), *, timeout=30, env=None, runner_args=(),
+                compiler_args=(), stdin=None):
     if args.compiler:
         generated = program.with_suffix(".c")
         executable = program.with_suffix(".exe" if os.name == "nt" else ".run")
-        commands = [[args.compiler.resolve(), program, "-o", generated],
+        commands = [[args.compiler.resolve(), *compiler_args, program, "-o", generated],
                     [args.cc, *args.cc_arg, generated, args.runtime.resolve(), "-I", ROOT / "src",
                      *([] if os.name == "nt" else ["-lm"]), "-o", executable],
                     [executable, *arguments]]
@@ -25,7 +26,8 @@ def run_program(args, program, arguments=(), *, timeout=30, env=None, runner_arg
         commands = [[args.runner.resolve(), *runner_args, program, *arguments]]
     try:
         for cmd in commands:
-            result = subprocess.run(cmd, cwd=program.parent, capture_output=True, timeout=timeout, env=env)
+            result = subprocess.run(cmd, cwd=program.parent, capture_output=True, timeout=timeout, env=env,
+                                    input=stdin if cmd is commands[-1] else None)
             if result.returncode:
                 break
         return result

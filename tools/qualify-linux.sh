@@ -16,7 +16,7 @@ case "$configuration" in
         sanitizer_flags='-fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer'
         configure+=(-DCMAKE_BUILD_TYPE=RelWithDebInfo
             "-DCMAKE_C_FLAGS=$sanitizer_flags" "-DCMAKE_CXX_FLAGS=$sanitizer_flags")
-        tests+=(-R '^(evaluator_|compiler_(regressions|collection)$)')
+        tests+=(-R '^(evaluator_|compiler_(regressions|collection|repl)$)')
         ;;
     *)
         echo 'Usage: qualify-linux.sh [Debug|Release|Sanitized] [build-directory]' >&2

@@ -108,10 +108,8 @@ def compiler_evidence(matrix):
     return evidence
 
 
-# These contracts belong to the REPL driver and the configurable C host API.
-# Generated main runs once and owns its VM with process-default services.
+# Generated executables own their VM and use process-default services.
 HOST_ONLY = {
-    "A persistent REPL continues after incomplete or erroneous submissions and prints multiple values",
     "Host command line, environment, file and clock operations deliver per-VM values",
 }
 

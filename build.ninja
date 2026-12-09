@@ -90,6 +90,7 @@ build build/obj/embed/library.o: cc src/embed/library.c
 build build/obj/embed/record.o: cc src/embed/record.c
 build build/obj/embed/machine.o: cc src/embed/machine.c
 build build/obj/embed/eval.o: cc src/embed/eval.c
+build build/obj/repl/loop.o: cc src/repl/loop.c
 build build/obj/repl/repl.o: cc src/repl/repl.c
 
 build build/bin/pscm-eval.exe: link $
@@ -99,6 +100,7 @@ build build/bin/pscm-eval.exe: link $
   build/obj/embed/machine.o $
   build/obj/embed/record.o $
   build/obj/embed/library.o $
+  build/obj/repl/loop.o $
   build/obj/embed/compiled.o $
   build/obj/embed/syntax.o $
   build/obj/compiler/syntax.o $
@@ -119,6 +121,7 @@ build build/bin/pscm-repl.exe: link $
   build/obj/embed/machine.o $
   build/obj/embed/record.o $
   build/obj/embed/library.o $
+  build/obj/repl/loop.o $
   build/obj/embed/compiled.o $
   build/obj/embed/syntax.o $
   build/obj/compiler/syntax.o $

@@ -57,7 +57,7 @@ def main():
         if args.compiler:
             for unit in ["runtime/record", "runtime/promise", "runtime/types", "runtime/prims",
                          "compiler/read", "compiler/parser", "compiler/lexer", "compiler/memory",
-                         "compiler/syntax", "compiler/features", "embed/compiled", "embed/files", "embed/eval",
+                         "compiler/syntax", "compiler/features", "repl/loop", "embed/compiled", "embed/files", "embed/eval",
                          "embed/machine", "embed/record", "embed/library", "embed/syntax"]:
                 obj = directory / (unit.replace("/", "-") + ".o")
                 invoke([args.cc, *args.cc_arg, "-c", ROOT / "src" / (unit + ".c"),

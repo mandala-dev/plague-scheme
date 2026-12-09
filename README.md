@@ -74,6 +74,7 @@ Usage: pscm [options] <input.scm>
 Options:
   -o <file>    Output file (default: stdout)
   -L <dir>     Add library search path
+  --repl       Start an evaluator REPL after compiled initialization
   -t           Tokenize only (debug)
   -p           Parse only (debug)
   -h           Show help
@@ -86,6 +87,19 @@ Options:
 ```
 
 The REPL evaluates input in a persistent VM. Use `ninja pscm-eval` and `./build/bin/pscm-eval.exe script.scm` to run a multi-form file. Add `--repl` before the filename to continue interactively.
+
+To work with a compiled program, pass `--repl` to **the compiler**. The resulting executable runs its top-level forms once, then starts the evaluator prompt in the same VM. For the factorial example above:
+
+```sh
+./build/native/pscm --repl hello.scm -o hello.c
+clang hello.c build/native/libplague_scheme_embed.a -Isrc -lm -o hello
+./hello
+# 10! = 3628800
+# > (factorial 6)
+# 720
+```
+
+Top-level variables and procedures defined by the program use the same mutable locations in compiled code and at the prompt. You can use `set!`, redefine a procedure, and pass an evaluated closure to a compiled function. The prompt starts with the interaction environment; use `import` there for additional library names and exported macros. Program-local compile-time macro definitions are scoped to compilation. EOF leaves the prompt, and `(exit 17)` returns process status 17.
 
 The evaluator supports user libraries, renamed macro and procedure imports,
 and includes relative to the source file. Hosts can supply both library and

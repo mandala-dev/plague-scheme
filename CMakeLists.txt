@@ -3,6 +3,7 @@ project(PlagueScheme LANGUAGES C)
 
 add_library(plague_scheme_embed STATIC
     src/embed/files.c
+    src/repl/loop.c
     src/embed/compiled.c
     src/embed/eval.c
     src/embed/machine.c
@@ -153,6 +154,7 @@ if(CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR)
                     set(collection_probe "--cc-arg=${corpus}/compiled-collection.c"
                         "--cc-arg=-Wl,--wrap=scm_runtime_collect,--wrap=pscm_vm_destroy")
                 endif()
+                add_compiled_suite(compiler_repl run_compiler_repl.py ${PSCM_TEST_CLANG} ${regression_flags})
                 add_compiled_suite(compiler_collection compiled_driver.py ${PSCM_TEST_CLANG}
                     ${regression_flags} ${collection_probe} --expect-line "PASS compiled collection"
                     "${corpus}/compiled-collection.scm")
