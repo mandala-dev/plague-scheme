@@ -4,7 +4,7 @@ A Scheme-to-C compiler targeting R7RS-small, designed for both standalone progra
 
 ## Features
 
-- **R7RS-small target** - The embedded evaluator passes 173 portable programs, behavioral probes for all 557 Appendix A bindings and all 1,240 assertions in the unmodified Chibi R7RS-small fixture on Windows and Linux. [Windows qualification](docs/R7RS-WINDOWS.md) · [Linux qualification](docs/R7RS-LINUX.md) · [Compatibility roadmap](docs/R7RS-ROADMAP.md)
+- **R7RS-small target** - The embedded evaluator and Scheme-to-C compiler pass 173 portable programs, behavioral probes for all 557 Appendix A bindings and all 1,240 assertions in the unmodified Chibi R7RS-small fixture on 64-bit Windows and Linux. [Windows qualification](docs/R7RS-WINDOWS.md) · [Linux qualification](docs/R7RS-LINUX.md) · [Compatibility roadmap](docs/R7RS-ROADMAP.md)
 - **Compiles to portable C99** - Generated code works on any platform with a C compiler
 - **Embedded tail calls** - The evaluator runs a million mutual tail calls through its explicit evaluation loop
 - **First-class continuations** - The evaluator supports repeated `call/cc` re-entry, including across host calls and collection
@@ -230,7 +230,7 @@ Generated Scheme procedures use continuation-passing style (CPS) and a trampolin
 - Tail calls return thunks instead of making direct calls
 - A trampoline loop executes thunks until a final value is reached
 
-The embedded evaluator has its own explicit stack for pending Scheme work. Its tail-call and continuation tests run through the public C API. The roadmap tracks the corresponding generated-C work in milestone 7. [Control tests](tests/embed/test_control.c) and [roadmap](docs/R7RS-ROADMAP.md).
+The embedded evaluator has its own explicit stack for pending Scheme work. Its tail-call and continuation tests run through the public C API. The compiler suite checks generated tail calls, multiple values, and continuation re-entry. [Control tests](tests/embed/test_control.c) and [roadmap](docs/R7RS-ROADMAP.md).
 
 ### Value Representation
 

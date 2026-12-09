@@ -31,6 +31,10 @@ The preceding run on `2036c81` passed the evaluator gates and the portable compi
 
 At `591dee9`, Debug and Release each passed 30/30 gates. The generated collection fixture retained a live pair and verified its contents after discarding over 195 MiB of strings in a VM with a 64 MiB managed heap limit. Sanitized passed its 21 evaluator gates. The Debug and Release matrices each record 1,347 passing compiler rows. Persistent REPL recovery is unmeasured for the compiler, and per-VM host services have partial evidence. [CI results](https://github.com/mandala-dev/plague-scheme/actions/runs/47310383972) · [Windows coverage matrix](qualification/windows-matrix.tsv)
 
+## December 9 release candidate
+
+On `aa99b7db52a9e9de7bb2ffdbadd83fdeabd68170` (source and tests SHA-256 `2d8fa65018275cf0d54c2a15f727c527d4fe3882155e35a30699abdafc24d496`), Debug and Release each passed 30/30 gates and produced the same coverage matrix as Linux. All 1,350 applicable evaluator rows and 1,348 applicable compiler rows passed. Sanitized passed all 21 evaluator gates. The release check preserves the REPL and per-VM override obligations for the evaluator and independently requires default process, file and clock behavior for standalone executables. [Windows CI and artifacts](https://github.com/mandala-dev/plague-scheme/actions/runs/48264566635) · [Coverage matrix](qualification/windows-matrix.tsv) · [Scope and rationale](R7RS-ROADMAP.md#milestone-8-release-qualification)
+
 ## Reproduce the results
 
 Run the following from the repository root with 64-bit LLVM, CMake, Ninja, Python, the Visual Studio C++ tools and the Windows SDK installed.

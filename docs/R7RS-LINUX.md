@@ -40,6 +40,10 @@ Three host obligations still need separate evidence. Generated programs using th
 
 At `591dee9`, Debug and Release each passed 31/31 gates and Sanitized passed 23/23. In each build the generated program retained a live pair across 50,000 discarded 4 KiB strings. The Linux probe observed 1,020 heap decreases during execution. Across the three runs, the largest sample before a collection was 1,252,400 bytes. After the final collection, each VM had zero live user source forms and used at most 178,882 managed bytes. A local negative control with collection disabled reached the 64 MiB session limit and failed the workload. [CI results](https://github.com/mandala-dev/plague-scheme/actions/runs/47310383941) · [Collection fixture](../tests/conformance/compiled-collection.scm) · [Linux coverage matrix](qualification/linux-matrix.tsv)
 
+## December 9 release candidate
+
+On `aa99b7db52a9e9de7bb2ffdbadd83fdeabd68170` (source and tests SHA-256 `2d8fa65018275cf0d54c2a15f727c527d4fe3882155e35a30699abdafc24d496`), Debug and Release each passed 31/31 gates, including the Clang and GCC portable corpora. Sanitized passed 23/23 gates. Both full matrices record 1,350 passing evaluator rows and 1,348 passing compiler rows. Seven editorial or withdrawn entries apply to neither engine. The compiler has two further host-only exclusions. The standalone service row requires CLI and portable tests, while the evaluator’s per-VM override row requires both public host fixtures. [Linux CI and artifacts](https://github.com/mandala-dev/plague-scheme/actions/runs/48264566645) · [Coverage matrix](qualification/linux-matrix.tsv) · [Scope and rationale](R7RS-ROADMAP.md#milestone-8-release-qualification)
+
 ## Reproduce the checks
 
 Run from the repository root with Clang and Clang++, their sanitizer runtimes, GCC, CMake 3.21 or later, Ninja, and Python 3 installed.

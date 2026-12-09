@@ -77,6 +77,17 @@ The Linux compiled baseline now passes 116 of 173 cases with both C compilers. G
 
 The Linux Scheme-to-C driver passes all 173 portable programs with both Clang and GCC. Generated procedures participate in the evaluator’s continuation machine when a program imports dynamic services. The portable cases exercise reentry, exceptions, parameter restoration, port escape, restricted evaluation, records and promises. Both Linux C compilers also pass the 1,240 assertions in the pinned Chibi suite. Clang passes the 557 prefixed Appendix A probes, 2,016 generated arithmetic checks and 96 graph checks. The compiled library fixture exercises relative declarations, import modifiers, isolated bindings, exported macros, shared locations, and cyclic-import diagnostics. The Linux report records measured compiler coverage separately from host-facing evaluator checks. Windows Debug and Release also pass all 173 portable compiler cases and all 29 configured gates. [Windows qualification](R7RS-WINDOWS.md#december-4-compiler-qualification) [Compiler baseline](../tests/conformance/compiler-baseline.tsv)
 
+### Milestone 8 release qualification
+
+Debug and Release qualification requires passing evaluator and compiler evidence for every applicable matrix row. The Linux gate also requires GCC to pass the generated portable corpus. The Windows sanitizer job covers the evaluator. The Linux sanitizer job also covers the compiled portable corpus and compiled collection workload.
+
+| Host contract | Entry point and evidence |
+| --- | --- |
+| Persistent REPL submissions | The REPL driver accepts successive submissions and owns incomplete-input recovery and result printing. A generated executable starts once and has no REPL submission API. The evaluator CLI and public host fixtures cover this contract. |
+| Per-VM service overrides | An embedding host configures its VM through the public C API. A generated executable owns its VM and receives the process defaults. A separate required row tests arguments, environment variables, file operations and clock procedures in standalone programs. |
+
+The two host contracts are inapplicable to the standalone compiler driver. The evaluator still requires both. Numeric bounds, Unicode behavior and memory limits are documented in the [data and numeric profile](DATA-NUMERIC-PROFILE.md) and [embedding guide](EMBEDDING.md).
+
 ## Milestones in dependency order
 
 | Milestone | Work | Evidence required to finish |
